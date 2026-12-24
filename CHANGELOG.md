@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-24
+
+### 🚀 Features
+*   **HomeBank Payment Modes:** Added full HomeBank `mode` support (0–11) in the Editor, Settings default, Inbox badges, AI auto-mapping, and CSV export.
+*   **Smart Payee Auto-Fill:** `.xhb` import now parses Payee default categories & payment modes, paired with local payee memory for automatic fills.
+*   **Taxonomy-Aware AI Scanning:** Sends imported Categories & Tags (never Payees) with native JSON output mode, `x-goog-api-key` header auth, and updated fast vision model priorities (`gemini-2.5-flash-lite`, `gemini-2.5-flash`, `gpt-4o-mini`).
+*   **Offline-First AI Queue:** Failed or offline captures keep the compressed receipt image with a `Needs AI Scan` badge, optional Local OCR fallback, and one-tap Scan/Re-scan actions.
+*   **Image Compression & Split Storage:** Receipts are compressed (~1600px JPEG) into a dedicated IndexedDB `images` store while Inbox rows render lightweight thumbnails.
+*   **Inbox & Editor UX:** Added searchable Category/Payee comboboxes, explicit Take Photo vs. Upload File buttons, Save & Add Another, configurable Currency Symbol, Inbox search & status filter chips, safe `Exported` state with Clear Exported, and in-app confirmation modals + Undo toasts.
+*   **Help & Pro Tips Redesign:** New tabbed Help page (`Quick Start`, `Pro Tips`, `AI Setup`, `HomeBank & FAQ`) with smart default tab, live Setup Checklist, deep links to Settings, collapsible Troubleshooting FAQ, updated privacy summary, and Replay Onboarding.
+
+### 🐛 Bug Fixes
+*   **CSV Export:** Fixed Income transactions being exported as negative expenses, escaped newlines/semicolons, used local date for export filenames, and revoked blob URLs.
+*   **Settings & Onboarding:** Fixed Settings mount state overwrite bug, wired `DEFAULT_CATEGORIES` into IndexedDB so new users see defaults without `.xhb` import, and fixed the broken Onboarding logo path.
+*   **Web Share Target:** Added IndexedDB v2 `onupgradeneeded` initialization in the Service Worker and fixed stale closures on shared-image AI matching.
+*   **Formatting:** Fixed negative currency formatting (`-$42.50` instead of `$-42.50`) and kept Editor memos clean (`[HH:MM]` prepended only at CSV export).
+
+### 🧹 Maintenance & Performance
+*   Unified fragmented `localStorage` keys and IndexedDB into **IndexedDB v2** with automatic idempotent migration.
+*   Lazy-loaded `tesseract.js` and `pdfjs-dist` to shrink the initial PWA bundle.
+*   Removed stray root artifacts and unused `playwright` dependency; fixed `index.html` favicon and `og:image`.
+*   Added a Vitest unit test suite and wired `lint` + `test` checks into the GitHub Pages deploy workflow.
+
 ## [1.0.2] - 2026-01-04
 
 ### 🚀 Features

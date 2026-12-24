@@ -1,73 +1,63 @@
-
+import { describe, it, expect, beforeEach } from 'vitest';
 import { xhbParser } from './xhbParser.js';
-import { JSDOM } from 'jsdom';
-import assert from 'assert';
 
-// Mock DOMParser for Node.js environment
-const dom = new JSDOM();
-global.DOMParser = dom.window.DOMParser;
+describe('xhbParser.parse', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
 
-// Mock localStorage
-const localStorageMock = (function() {
-  let store = {};
-  return {
-    getItem: function(key) {
-      return store[key] || null;
-    },
-    setItem: function(key, value) {
-      store[key] = value.toString();
-    },
-    clear: function() {
-      store = {};
-    },
-    removeItem: function(key) {
-      delete store[key];
-    }
-  };
-})();
-global.localStorage = localStorageMock;
+  it('resolves category hierarchy, deduplicates tags, and does not touch localStorage', () => {
+    const xml = `
+      <homebank>
+        <cat key="1" name="Food" />
+        <cat key="2" name="Dining" parent="1" />
+        <cat key="3" name="Cafe" parent="2" />
+        <cat key="4" name="Orphan" />
+        <tag name="Lunch" />
+        <tag name="Dinner" />
+        <tag name="Lunch" />
+      </homebank>
+    `;
 
-console.log('Running xhbParser tests...');
+    const result = xhbParser.parse(xml);
+    expect(result.categories).toEqual(['Food', 'Food:Dining', 'Food:Dining:Cafe', 'Orphan']);
+    expect(result.tags).toEqual(['Dinner', 'Lunch']);
+    expect(localStorage.getItem('hb_tags')).toBeNull();
+  });
 
-const xmlString = `
-<homebank>
-<cat key="1" name="GrandParent" />
-<cat key="2" name="Parent" parent="1" />
-<cat key="3" name="Child" parent="2" />
-<cat key="4" name="Orphan" />
-<tag name="Lunch" />
-<tag name="Dinner" />
-<tag name="Groceries" />
-</homebank>
-`;
+  it('extracts payee default categories and payment modes', () => {
+    const xml = `
+      <homebank>
+        <cat key="10" name="Transport" />
+        <cat key="11" name="MRT" parent="10" />
+        <pay name="SimplyGo" category="11" paymode="6" />
+        <pay name="Hawker" paymode="3" />
+        <pay name="NoDefaults" />
+        <pay name="SimplyGo" />
+      </homebank>
+    `;
 
-try {
-    const result = xhbParser.parse(xmlString);
+    const result = xhbParser.parse(xml);
+    expect(result.payees).toEqual(['Hawker', 'NoDefaults', 'SimplyGo']);
+    expect(result.payeeDefaults).toEqual({
+      simplygo: { category: 'Transport:MRT', mode: 6 },
+      hawker: { category: '', mode: 3 },
+    });
+  });
 
-    const expectedCategories = [
-        "GrandParent",
-        "GrandParent:Parent",
-        "GrandParent:Parent:Child",
-        "Orphan"
-    ].sort();
+  it('handles cyclic category parent references without infinite recursion', () => {
+    const xml = `
+      <homebank>
+        <cat key="1" name="A" parent="2" />
+        <cat key="2" name="B" parent="1" />
+      </homebank>
+    `;
 
-    const actualCategories = result.categories.sort();
+    const result = xhbParser.parse(xml);
+    expect(result.categories).toHaveLength(2);
+  });
 
-    assert.deepStrictEqual(actualCategories, expectedCategories);
-    console.log('✅ Test Passed: Hierarchy correctly resolved.');
-
-    // Test Tags
-    const expectedTags = ["Lunch", "Dinner", "Groceries"].sort();
-    const actualTags = result.tags.sort();
-    assert.deepStrictEqual(actualTags, expectedTags);
-    console.log('✅ Test Passed: Tags extracted correctly.');
-
-    // Test LocalStorage
-    const storedTags = JSON.parse(localStorage.getItem('hb_tags')).sort();
-    assert.deepStrictEqual(storedTags, expectedTags);
-    console.log('✅ Test Passed: Tags saved to localStorage.');
-
-} catch (error) {
-    console.error('❌ Test Failed:', error.message);
-    process.exit(1);
-}
+  it('throws on malformed XML', () => {
+    expect(() => xhbParser.parse('<homebank><cat unclosed')).toThrow();
+  });
+});

@@ -1,51 +1,65 @@
 # HB Go
 
-![Current Version: v1.0.2](https://img.shields.io/badge/Current_Version-v1.0.2-blue)
+![Current Version: v1.1.0](https://img.shields.io/badge/Current_Version-v1.1.0-blue)
+[![Live App](https://img.shields.io/badge/Live_PWA-GitHub_Pages-emerald)](https://lawrancekoh.github.io/hb-go/)
 
-The Intelligent, Offline-First Companion for HomeBank.
+The Intelligent, Offline-First Companion for **HomeBank**.
+
+👉 **Try it live:** [https://lawrancekoh.github.io/hb-go/](https://lawrancekoh.github.io/hb-go/)
 
 ## Key Features
 
-*   **Offline-First:** Works completely without internet using PWA caching technology.
-*   **Manual Transaction Entry**: Quickly add transactions on the go.
-*   **HomeBank Integration**: Import `.xhb` files for Categories/Payees and export transactions as CSV.
-*   **Native Share Sheet**: Direct export to Drive/OneDrive on mobile.
-*   **BYOK AI Scanning**: Use your own OpenAI or Google Gemini key for smart receipt scanning.
-*   **System-OCR Fallback**: Uses device's native text recognition (Live Text) if AI is not configured.
-*   **Smart Receipt Cropping**: Advanced cropping with rotation and zoom support.
-*   **Smart Auto-Complete**: Intelligent matching for Payees and Categories.
-*   **UI minimalistic day separators**: Improved timeline visualization.
-*   **Onboarding Wizard**: Easy setup for new users.
+*   **Offline-First PWA:** Works without internet using a Service Worker and unified **IndexedDB v2** storage (with automatic receipt compression and lightweight Inbox thumbnails).
+*   **HomeBank `.xhb` Integration:** Import your `.xhb` file to sync hierarchical Categories, Payees (including **default Category & Payment Mode** metadata), and your Tag whitelist.
+*   **HomeBank Payment Modes & Accurate CSV Export:** Full support for HomeBank payment modes (`0–11`), signed Expense/Income export, automatic `[HH:MM]` chronological memo prefixing at export time, and Native Share Sheet support (Drive/OneDrive on mobile).
+*   **Taxonomy-Aware BYOK AI Scanning:** Bring your own **Google Gemini** (free tier available), **OpenAI**, or **Custom OpenAI-compatible** API key. Sends only the compressed receipt and your category/tag names (never your payees) using native structured JSON output.
+*   **Offline AI Queue & Local OCR Fallback:** Capturing receipts offline saves them cleanly with a **Needs AI Scan** badge for one-tap scanning later, or immediate fallback to System OCR / lazy-loaded Tesseract.js.
+*   **Share-to-HB Go & Smart Cropping:** Share PDFs or screenshots straight from Photos/Email/WhatsApp into the installed PWA, with zoom/rotation cropping and **Object Mode** for non-receipt items.
+*   **Fast Mobile Capture UX:** Explicit **Take Photo** vs. **Upload File** actions, searchable Category & Payee comboboxes, local **Payee Memory** auto-fill, **Save & Add Another** batching, and configurable currency symbol.
+*   **Safe Inbox Management:** Search and filter by status (`All`, `Pending`, `Needs AI Scan`, `Exported`), track exported transactions instead of wiping immediately, and clear safely with one-tap **Undo** toasts.
+*   **Tabbed Help & Pro Tips:** Smart-defaulting Help page with a live Setup Checklist, scannable Pro Tips, BYOK AI Setup guide, and collapsible HomeBank Troubleshooting FAQ.
 
 ## Usage Guide
 
-1.  **Open App**: Install as PWA on your device.
-2.  **(Optional) Add AI Key**: Go to Settings to configure your OpenAI or Gemini API key for enhanced scanning.
-3.  **Snap Photo**: Tap the camera icon, take a picture of your receipt, crop it, and save.
-4.  **Export CSV**: When ready, export your transactions to CSV and import them into HomeBank on your desktop.
+1.  **Open & Install:** Open [HB Go](https://lawrancekoh.github.io/hb-go/) and install it as a PWA on your phone (Safari → *Add to Home Screen* or Chrome → *Install App*).
+2.  **Import `.xhb` (Recommended):** Go to **Settings** and import your HomeBank `.xhb` file to sync categories, payee defaults, and tags.
+3.  **(Optional) Configure AI:** Add your own Google Gemini (free tier) or OpenAI API key in **Settings** and pick a fast vision model (e.g., `gemini-2.5-flash-lite`, `gemini-2.5-flash`, or `gpt-4o-mini`).
+4.  **Capture:** Tap **+**, take a photo or upload a receipt/PDF (or share directly into HB Go on Android), crop if needed, and save—or tap **Save & Add Another** for a stack of receipts.
+5.  **Share / Save CSV:** Tap **Share** (Drive/OneDrive) or **Save** on the Inbox to export pending transactions, import the CSV in HomeBank Desktop (`File → Import`), then tap **Clear Exported**.
+
+## Privacy
+
+*   **100% Local by Default:** No backend, no account, and no analytics. Transactions, compressed receipt images, payee memory, settings, and API keys stay in your browser's IndexedDB.
+*   **BYOK AI Transparency:** When you run an AI scan, requests go directly from your device to your chosen AI provider with only the compressed receipt image and your category/tag names—never your payee list or an intermediary server.
 
 ## Tech Stack
 
-*   **Vite PWA**: For offline capabilities and progressive web app features.
-*   **React Image Crop**: For advanced image cropping and manipulation.
-*   **React**: UI library.
-*   **Tailwind CSS**: Utility-first CSS framework.
-*   **Tesseract.js**: For local OCR fallback.
-*   **IDB**: For IndexedDB storage.
+*   **React 19 + Vite + Vite PWA (`injectManifest`):** Fast offline-capable progressive web app.
+*   **Tailwind CSS & Lucide Icons:** Responsive light/dark mobile-first UI.
+*   **IndexedDB (`idb`):** Unified local persistence for transactions, compressed receipt images, settings, `.xhb` cache, and payee memory.
+*   **React Image Crop:** Free-form receipt cropping with rotation and zoom.
+*   **Tesseract.js & PDF.js (Lazy-Loaded):** On-demand local OCR and PDF-to-image conversion without bloating initial load.
+*   **Vitest & ESLint:** Automated unit test suite and lint checks wired into GitHub Actions deployment.
 
 ## Development
 
-1.  **Install Dependencies**:
+1.  **Install Dependencies:**
     ```bash
     npm install
     ```
 
-2.  **Run Development Server**:
+2.  **Run Development Server:**
     ```bash
     npm run dev
     ```
 
-3.  **Build for Production**:
+3.  **Run Unit Tests & Linter:**
+    ```bash
+    npm test
+    npm run lint
+    ```
+
+4.  **Build for Production:**
     ```bash
     npm run build
     ```
