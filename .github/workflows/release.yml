@@ -1,0 +1,107 @@
+name: Publish GitHub Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Specific tag (e.g. v1.2.1) or "all" to backfill missing releases'
+        required: false
+        default: 'all'
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Publish release(s) from CHANGELOG
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+
+          LATEST_TAG="$(git tag -l 'v*' --sort=v:refname | tail -n 1)"
+
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            TAGS="$REF_NAME"
+            BACKFILL_MODE="false"
+          elif [[ -z "${INPUT_TAG:-}" || "$INPUT_TAG" == "all" ]]; then
+            TAGS="$(git tag -l 'v*' --sort=v:refname)"
+            BACKFILL_MODE="true"
+          else
+            TAGS="$INPUT_TAG"
+            BACKFILL_MODE="false"
+          fi
+
+          if [[ -z "$TAGS" ]]; then
+            echo "No matching v* tags found."
+            exit 0
+          fi
+
+          for TAG in $TAGS; do
+            echo "=== Processing $TAG ==="
+
+            node -e '
+              const fs = require("fs");
+              const tag = process.argv[1];
+              const version = tag.replace(/^v/, "");
+              const lines = fs.readFileSync("CHANGELOG.md", "utf8").replace(/\r\n/g, "\n").split("\n");
+              const headerPrefix = `## [${version}]`;
+              const startIdx = lines.findIndex((line) => line.startsWith(headerPrefix));
+              let body = "";
+              if (startIdx !== -1) {
+                const collected = [];
+                for (let i = startIdx + 1; i < lines.length; i++) {
+                  if (lines[i].startsWith("## [")) break;
+                  collected.push(lines[i]);
+                }
+                body = collected.join("\n").trim();
+              }
+              fs.writeFileSync("/tmp/release-notes.md", body);
+            ' "$TAG"
+
+            if [[ "$TAG" == "$LATEST_TAG" ]]; then
+              LATEST_FLAG="--latest"
+            else
+              LATEST_FLAG="--latest=false"
+            fi
+
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              if [[ "$BACKFILL_MODE" == "true" ]]; then
+                echo "Skipping existing release $TAG (backfill mode)."
+                continue
+              fi
+              if [[ -s /tmp/release-notes.md ]]; then
+                echo "Updating notes for existing release $TAG..."
+                gh release edit "$TAG" --notes-file /tmp/release-notes.md "$LATEST_FLAG"
+              else
+                echo "Existing release $TAG has no CHANGELOG section; skipping edit."
+              fi
+            else
+              if [[ -s /tmp/release-notes.md ]]; then
+                echo "Creating release $TAG from CHANGELOG.md ($LATEST_FLAG)..."
+                gh release create "$TAG" --title "$TAG" --notes-file /tmp/release-notes.md "$LATEST_FLAG"
+              else
+                echo "Creating release $TAG with auto-generated notes ($LATEST_FLAG)..."
+                gh release create "$TAG" --title "$TAG" --generate-notes "$LATEST_FLAG"
+              fi
+            fi
+          done
