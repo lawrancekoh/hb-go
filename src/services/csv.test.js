@@ -47,14 +47,16 @@ describe('csvService.generateCSV', () => {
     expect(lines[1]).toBe('2026-05-01;8;;Shop, A Branch;Item 1, Item 2 Line 2;-12.00;Food,Drink;tag1,tag2');
   });
 
-  it('defaults invalid modes to 0', () => {
+  it('exports mode 12 (Mobile Phone) and defaults invalid modes to 0', () => {
     const csv = csvService.generateCSV([
+      { date: '2026-05-01', mode: 12, payee: 'Springleaf', memo: 'Prata', amount: -7.5 },
       { date: '2026-05-01', mode: 99, payee: 'Store', memo: '', amount: -10 },
       { date: '2026-05-01', mode: undefined, payee: 'Store', memo: '', amount: -10 },
     ]);
 
     const lines = csv.split('\n');
-    expect(lines[1].startsWith('2026-05-01;0;')).toBe(true);
+    expect(lines[1]).toBe('2026-05-01;12;;Springleaf;Prata;-7.50;;');
     expect(lines[2].startsWith('2026-05-01;0;')).toBe(true);
+    expect(lines[3].startsWith('2026-05-01;0;')).toBe(true);
   });
 });

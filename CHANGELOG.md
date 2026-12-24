@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-24
+
+### 🚀 Features
+*   **HomeBank 5.8+ Payment Modes (`Mobile Phone`):** Added `12 = Mobile Phone` (`pm-mobphone`) across Editor, Settings, CSV export, `.xhb` parsing, and AI/OCR payment keyword mapping (Apple Pay, Google Pay, PayNow, PayLah, GrabPay, NFC, QR wallets).
+*   **`.xhb`-Synced & Customizable Payment Modes:** `.xhb` import now detects which payment modes you actively use (`<ope>`, `<pay>`, `<asg>`, `<fav>`) to auto-prioritize your dropdown, paired with a Settings **Customize Modes** manager to show/hide and reorder modes.
+*   **PaddleOCR (ONNX Runtime Web) Local OCR:** Replaced Tesseract.js as the default local OCR engine with lazy-loaded **PP-OCRv5 English mobile ONNX models** (`ppu-paddle-ocr/web` + `onnxruntime-web`), featuring bounding-box row-aware receipt total parsing, WebGPU/WASM acceleration, on-demand CDN caching for 100% offline reuse, a **Local OCR Engine** Settings card with pre-download/cache management, and automatic failover to Tesseract.js.
+
 ## [1.1.0] - 2026-12-24
 
 ### 🚀 Features

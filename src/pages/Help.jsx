@@ -99,6 +99,7 @@ function Help() {
     catCount: 0,
     payeeCount: 0,
     tagCount: 0,
+    modeCount: 0,
     aiConfigured: false,
     defaultTag: 'mobile-import',
     hasDefaults: false,
@@ -128,6 +129,7 @@ function Help() {
         catCount: cache.categories?.length || 0,
         payeeCount: cache.payees?.length || 0,
         tagCount: cache.tags?.length || 0,
+        modeCount: cache.usedPaymentModes?.length || 0,
         aiConfigured,
         defaultTag: settings.defaultTag || 'mobile-import',
         hasDefaults,
@@ -160,8 +162,8 @@ function Help() {
       done: status.xhbImported,
       title: 'Import your HomeBank (.xhb) file',
       detail: status.xhbImported
-        ? `Synced ${status.catCount} categories, ${status.payeeCount} payees, ${status.tagCount} tags.`
-        : 'Syncs your categories, payee defaults, and tag whitelist for fast entry.',
+        ? `Synced ${status.catCount} categories, ${status.payeeCount} payees, ${status.tagCount} tags${status.modeCount > 0 ? `, and ${status.modeCount} payment modes` : ''}.`
+        : 'Syncs your categories, payee defaults, payment modes, and tag whitelist.',
       to: '/settings?section=import',
       cta: status.xhbImported ? 'Re-sync' : 'Import',
     },
@@ -170,7 +172,7 @@ function Help() {
       title: 'Connect a BYOK AI key (optional)',
       detail: status.aiConfigured
         ? 'AI receipt scanning and smart object mode are ready.'
-        : 'Use Gemini’s free tier or OpenAI for high-accuracy receipt parsing.',
+        : 'Use Gemini’s free tier or OpenAI — or stick with built-in local PaddleOCR (no key needed).',
       to: '/settings?section=ai',
       cta: status.aiConfigured ? 'Manage' : 'Configure',
     },
@@ -243,12 +245,53 @@ function Help() {
       ),
     },
     {
+      q: 'How do I match my HomeBank payment modes (including Mobile Phone)?',
+      a: (
+        <>
+          <p>
+            HB Go supports all HomeBank 5.8+ payment modes (<code>0–12</code>), including{' '}
+            <strong>Mobile Phone (12)</strong>. When you import your <code>.xhb</code> file, HB Go
+            automatically prioritizes the payment modes actually used in your transactions and payees.
+          </p>
+          <p>
+            Because HomeBank Desktop stores hidden/reordered modes in its local app preferences rather
+            than inside <code>.xhb</code>, you can also show, hide, or reorder modes anytime under{' '}
+            <Link to="/settings?section=defaults" className="text-emerald-600 dark:text-emerald-400 hover:underline">
+              Settings → Customize Modes
+            </Link>
+            .
+          </p>
+        </>
+      ),
+    },
+    {
+      q: 'How does Local OCR (PaddleOCR) work offline?',
+      a: (
+        <>
+          <p>
+            When no AI key is configured (or when you tap <strong>Local OCR</strong>), HB Go runs{' '}
+            <strong>PaddleOCR (PP-OCRv5)</strong> locally in your browser via ONNX Runtime Web with
+            row-aware total detection.
+          </p>
+          <p>
+            On first use—or via{' '}
+            <Link to="/settings?section=ocr" className="text-emerald-600 dark:text-emerald-400 hover:underline">
+              Settings → Local OCR Engine → Download for Offline
+            </Link>
+            —it caches ~12 MB of public English model files locally so future scans work 100% offline.
+            You can also switch to lightweight <strong>Tesseract.js</strong> in Settings anytime.
+          </p>
+        </>
+      ),
+    },
+    {
       q: 'What data stays local vs. gets sent when I use BYOK AI?',
       a: (
         <>
           <p>
             <strong>100% Local (no HB Go server):</strong> All transactions, compressed receipt images,
             thumbnails, payee memory, settings, and API keys are stored locally in your browser’s IndexedDB.
+            Local PaddleOCR downloads only public model weights once from CDN—your receipts never leave your device.
           </p>
           <p>
             <strong>When you run an AI scan:</strong> Only the compressed receipt image plus your imported{' '}
@@ -480,8 +523,8 @@ function Help() {
               />
               <TipCard
                 icon={CheckCircle2}
-                title="Set Your Everyday Defaults"
-                description="Pick your most-used Category, Payment Mode, Currency Symbol, and Tag so quick manual entries take just a few seconds."
+                title="Customize Payment Modes & Everyday Defaults"
+                description="HB Go supports HomeBank 5.8+ modes (including Mobile Phone) and auto-prioritizes modes found in your .xhb. Toggle or reorder modes anytime in Settings."
                 actionLabel="Configure defaults"
                 actionTo="/settings?section=defaults"
               />
@@ -533,7 +576,7 @@ function Help() {
               <TipCard
                 icon={Scissors}
                 title="Tight Cropping & Rotation"
-                description="Crop out table backgrounds and rotate sideways thermal receipts before confirming. Tight crops cut noise and boost both AI and local OCR accuracy."
+                description="Crop out table backgrounds and rotate sideways thermal receipts, leaving a slight margin around the text edges so the first and last letters aren't clipped."
               />
               <TipCard
                 icon={Key}
@@ -541,6 +584,13 @@ function Help() {
                 description="For speed and generous free/cheap limits, pick gemini-2.5-flash-lite, gemini-2.5-flash, or gpt-4o-mini. HB Go compresses receipts before sending to save tokens."
                 actionLabel="Open AI Setup"
                 actionTo="/help?tab=ai"
+              />
+              <TipCard
+                icon={WifiOff}
+                title="Pre-download PaddleOCR for Offline Scanning"
+                description="No AI key or offline? Pre-download the ~12 MB PaddleOCR (ONNX) English models on Wi-Fi in Settings for fast, row-aware local receipt scanning anywhere."
+                actionLabel="Open Local OCR settings"
+                actionTo="/settings?section=ocr"
               />
               <TipCard
                 icon={Cpu}

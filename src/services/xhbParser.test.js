@@ -25,24 +25,34 @@ describe('xhbParser.parse', () => {
     expect(localStorage.getItem('hb_tags')).toBeNull();
   });
 
-  it('extracts payee default categories and payment modes', () => {
+  it('extracts payee default categories, paymode 12 (Mobile Phone), and usedPaymentModes by frequency', () => {
     const xml = `
       <homebank>
         <cat key="10" name="Transport" />
         <cat key="11" name="MRT" parent="10" />
-        <pay name="SimplyGo" category="11" paymode="6" />
-        <pay name="Hawker" paymode="3" />
-        <pay name="NoDefaults" />
-        <pay name="SimplyGo" />
+        <cat key="129" name="Food" />
+        <pay key="1" name="SimplyGo" category="11" paymode="6" />
+        <pay key="2" name="Hawker" paymode="3" />
+        <pay key="267" name="Springleaf" category="129" paymode="12" />
+        <pay key="4" name="NoDefaults" />
+        <pay key="5" name="SimplyGo" />
+        <ope date="739500" amount="-8.50" paymode="12" />
+        <ope date="739501" amount="-5.00" paymode="12" />
+        <ope date="739502" amount="-20.00" paymode="1" />
+        <ope date="739503" amount="-100.00" paymode="5" />
       </homebank>
     `;
 
     const result = xhbParser.parse(xml);
-    expect(result.payees).toEqual(['Hawker', 'NoDefaults', 'SimplyGo']);
+    expect(result.payees).toEqual(['Hawker', 'NoDefaults', 'SimplyGo', 'Springleaf']);
     expect(result.payeeDefaults).toEqual({
       simplygo: { category: 'Transport:MRT', mode: 6 },
       hawker: { category: '', mode: 3 },
+      springleaf: { category: 'Food', mode: 12 },
     });
+    // Mode 12 has highest weight (2 from pay + 2 from ope), 5 (Internal Transfer) excluded
+    expect(result.usedPaymentModes[0]).toBe(12);
+    expect(result.usedPaymentModes).toEqual([12, 3, 6, 1]);
   });
 
   it('handles cyclic category parent references without infinite recursion', () => {

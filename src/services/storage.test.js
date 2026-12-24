@@ -96,6 +96,23 @@ describe('storageService (IndexedDB v2)', () => {
     expect(all[0].payee).toBe('Starbucks');
   });
 
+  it('persists visiblePaymentModes, usedPaymentModes, and upgrades legacy auto ocrProvider to paddle', async () => {
+    await storageService.saveSettings({ ocrProvider: 'auto', visiblePaymentModes: [12, 1, 3] });
+    const loaded = await storageService.getSettings();
+    expect(loaded.ocrProvider).toBe('paddle');
+    expect(loaded.visiblePaymentModes).toEqual([12, 1, 3]);
+
+    await storageService.saveCache({
+      categories: ['Food'],
+      payees: ['Springleaf'],
+      payeeDefaults: { springleaf: { category: 'Food', mode: 12 } },
+      tags: ['lunch'],
+      usedPaymentModes: [12, 1],
+    });
+    const cache = await storageService.getCache();
+    expect(cache.usedPaymentModes).toEqual([12, 1]);
+  });
+
   it('clears all stores and resets theme on clearAll', async () => {
     await storageService.saveSettings({ theme: 'dark', defaultTag: 'custom' });
     await storageService.saveTransaction({ date: '2026-05-01', payee: 'A', amount: '-1' });
