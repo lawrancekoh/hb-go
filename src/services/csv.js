@@ -1,41 +1,43 @@
+const escapeCsvField = (str) =>
+  String(str ?? '')
+    .replace(/;/g, ',')
+    .replace(/\r?\n/g, ' ')
+    .trim();
+
 export const csvService = {
   generateCSV: (transactions) => {
-    // CSV Header (HomeBank CSV format usually doesn't strictly require a header if mapped manually,
-    // but a header helps. HomeBank documentation specifies CSV format)
-    // Format: date;mode;info;payee;memo;amount;category;tags
-    // Mode: 0=None, 1=Credit Card, 2=Check, 3=Cash, 4=Transfer, 5=Internal Transfer, 6=Debit Card, 7=Standing order, 8=Electronic payment, 9=Deposit, 10=FI fee, 11=Direct Debit
-
-    // We will assume Mode 0 or 8 for now.
-
+    // HomeBank CSV Format: date;mode;info;payee;memo;amount;category;tags
+    // Mode: 0=None, 1=Credit Card, 2=Check, 3=Cash, 4=Transfer, 5=Internal Transfer,
+    //       6=Debit Card, 7=Standing order, 8=Electronic payment, 9=Deposit, 10=FI fee, 11=Direct Debit
     const header = 'date;mode;info;payee;memo;amount;category;tags\n';
 
-    const rows = transactions.map(t => {
-      // Amount: HomeBank expects negative for expense, positive for income
-      // Our App likely captures absolute amount. We assume expense by default unless specified otherwise?
-      // For now, let's assume everything is an expense if it's a receipt.
-      const amount = -Math.abs(parseFloat(t.amount || 0));
+    const rows = transactions.map((t) => {
+      // Preserve signed amount (negative for expense, positive for income), avoid -0.00
+      const parsedAmount = Number.parseFloat(t.amount);
+      const amount = Number.isFinite(parsedAmount) ? (parsedAmount === 0 ? 0 : parsedAmount) : 0;
 
-      // Memo: Add time if available
-      let memo = t.memo || '';
+      // Mode column (0..11)
+      const parsedMode = Number.parseInt(t.mode, 10);
+      const mode = Number.isInteger(parsedMode) && parsedMode >= 0 && parsedMode <= 11 ? parsedMode : 0;
+
+      // Memo: Prepend [HH:MM] at export time if available and not already prefixed
+      let memo = escapeCsvField(t.memo);
       if (t.time) {
         const timeTag = `[${t.time}]`;
         if (!memo.startsWith(timeTag)) {
-          memo = `${timeTag} ${memo}`;
+          memo = memo ? `${timeTag} ${memo}` : timeTag;
         }
       }
 
-      // Escape semicolons in fields
-      const escape = (str) => (str || '').replace(/;/g, ',');
-
       return [
-        t.date, // YYYY-MM-DD
-        '0', // Mode (0=None)
+        escapeCsvField(t.date),
+        String(mode),
         '', // Info
-        escape(t.payee), // Handles null/undefined/empty string
-        escape(memo),
+        escapeCsvField(t.payee),
+        memo,
         amount.toFixed(2),
-        escape(t.category),
-        escape(t.tags)
+        escapeCsvField(t.category),
+        escapeCsvField(t.tags),
       ].join(';');
     });
 
@@ -53,6 +55,7 @@ export const csvService = {
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
   },
 
@@ -64,34 +67,28 @@ export const csvService = {
    * @returns {Promise<boolean>} true if shared/downloaded, false if cancelled by user.
    */
   exportCSV: async (csvContent, filename = 'export.csv') => {
-    // Try Web Share API Level 2 (File sharing)
     try {
-      // Check if the browser supports File constructor and navigator.share
       if (typeof File !== 'undefined' && navigator.canShare && navigator.share) {
         const file = new File([csvContent], filename, { type: 'text/csv' });
 
-        // Validate if this specific file can be shared
         if (navigator.canShare({ files: [file] })) {
           await navigator.share({
             files: [file],
             title: 'HB Go Export',
-            text: 'Exported transactions from HB Go'
+            text: 'Exported transactions from HB Go',
           });
-          return true; // Share successful
+          return true;
         }
       }
     } catch (error) {
-      // If user cancelled the share sheet, return false so we don't clear data
       if (error.name === 'AbortError') {
         console.log('Share cancelled by user');
         return false;
       }
       console.warn('Web Share API failed, falling back to download:', error);
-      // Fall through to download logic
     }
 
-    // Fallback to standard download
     csvService.downloadCSV(csvContent, filename);
     return true;
-  }
+  },
 };

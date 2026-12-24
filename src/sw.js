@@ -3,6 +3,27 @@ import { precacheAndRoute } from 'workbox-precaching';
 // Precache assets injected by vite-plugin-pwa
 precacheAndRoute(self.__WB_MANIFEST || []);
 
+const DB_NAME = 'hb_go_db';
+const DB_VERSION = 2;
+
+const ensureStores = (db) => {
+  if (!db.objectStoreNames.contains('transactions')) {
+    db.createObjectStore('transactions', { keyPath: 'id' });
+  }
+  if (!db.objectStoreNames.contains('images')) {
+    db.createObjectStore('images');
+  }
+  if (!db.objectStoreNames.contains('settings')) {
+    db.createObjectStore('settings');
+  }
+  if (!db.objectStoreNames.contains('cache')) {
+    db.createObjectStore('cache');
+  }
+  if (!db.objectStoreNames.contains('payeeMemory')) {
+    db.createObjectStore('payeeMemory');
+  }
+};
+
 // Listen for fetch events
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
@@ -15,22 +36,27 @@ self.addEventListener('fetch', (event) => {
         const file = formData.get('image');
 
         if (file) {
-          // Open IndexedDB to save the shared file
-          const dbName = 'hb_go_db';
-          const storeName = 'cache';
-
-          const request = indexedDB.open(dbName);
+          const request = indexedDB.open(DB_NAME, DB_VERSION);
 
           await new Promise((resolve, reject) => {
+            request.onupgradeneeded = (e) => {
+              ensureStores(e.target.result);
+            };
             request.onsuccess = (e) => {
               const db = e.target.result;
-              const transaction = db.transaction([storeName], 'readwrite');
-              const store = transaction.objectStore(storeName);
+              const transaction = db.transaction(['cache'], 'readwrite');
+              const store = transaction.objectStore('cache');
 
               const putRequest = store.put(file, 'shared_image');
 
-              putRequest.onsuccess = () => resolve();
-              putRequest.onerror = () => reject(putRequest.error);
+              putRequest.onsuccess = () => {
+                db.close();
+                resolve();
+              };
+              putRequest.onerror = () => {
+                db.close();
+                reject(putRequest.error);
+              };
             };
             request.onerror = () => reject(request.error);
           });
