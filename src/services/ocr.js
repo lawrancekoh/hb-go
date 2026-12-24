@@ -1,4 +1,9 @@
-import { parseText } from './ocrUtils.js';
+import { parseText, parseBoxes } from './ocrUtils.js';
+import {
+  preloadPaddleModels as preloadCachedModels,
+  getPaddleModelCacheStatus as getCachedModelStatus,
+  clearPaddleModelCacheStorage,
+} from './paddleModelCache.js';
 
 let pdfjsPromise = null;
 const loadPdfjs = async () => {
@@ -18,6 +23,34 @@ const loadTesseract = async () => {
     tesseractPromise = import('tesseract.js').then((mod) => mod.default || mod);
   }
   return tesseractPromise;
+};
+
+let paddleOcrPromise = null;
+const loadPaddleOcr = async () => {
+  if (!paddleOcrPromise) {
+    paddleOcrPromise = import('./paddleOcr.js');
+  }
+  return paddleOcrPromise;
+};
+
+const runTesseract = async (imageToScan, onProgress) => {
+  if (onProgress) onProgress({ status: 'Loading Tesseract OCR...', progress: 0.25 });
+  const Tesseract = await loadTesseract();
+
+  if (onProgress) onProgress({ status: 'Scanning with Tesseract...', progress: 0.35 });
+  const result = await Tesseract.recognize(imageToScan, 'eng', {
+    logger: (m) => {
+      if (onProgress && m.status === 'recognizing text') {
+        onProgress({ status: 'recognizing text', progress: m.progress });
+      }
+    },
+  });
+
+  return {
+    text: result.data.text || '',
+    boxes: [],
+    engine: 'tesseract',
+  };
 };
 
 export const ocrService = {
@@ -75,7 +108,25 @@ export const ocrService = {
       }
 
       const detectedText = await textDetector.detect(imageElement);
-      return detectedText.map((t) => t.rawValue).join('\n');
+      const boxes = detectedText
+        .filter((t) => t.rawValue)
+        .map((t) => ({
+          text: t.rawValue,
+          confidence: 1,
+          box: t.boundingBox
+            ? {
+                x: t.boundingBox.x,
+                y: t.boundingBox.y,
+                width: t.boundingBox.width,
+                height: t.boundingBox.height,
+              }
+            : null,
+        }));
+      return {
+        text: detectedText.map((t) => t.rawValue).join('\n'),
+        boxes,
+        engine: 'system',
+      };
     } finally {
       if (objectUrlToRevoke) {
         URL.revokeObjectURL(objectUrlToRevoke);
@@ -83,7 +134,14 @@ export const ocrService = {
     }
   },
 
-  recognize: async (imageFile, onProgress, options = { strategy: 'auto' }) => {
+  /**
+   * Recognizes receipt text using the selected local OCR strategy:
+   * - 'paddle' (default / legacy 'auto'): PaddleOCR (ONNX) with automatic Tesseract failover
+   * - 'tesseract': Lightweight Tesseract.js directly
+   * - 'system': Native TextDetector with failover to PaddleOCR -> Tesseract
+   * @returns {Promise<{ text: string, boxes: Array, engine: string }>}
+   */
+  recognize: async (imageFile, onProgress, options = { strategy: 'paddle' }) => {
     let imageToScan = imageFile;
 
     if (imageFile instanceof File && imageFile.type === 'application/pdf') {
@@ -92,39 +150,67 @@ export const ocrService = {
       if (onProgress) onProgress({ status: 'PDF converted', progress: 0.1 });
     }
 
-    const { strategy } = options;
+    const strategy = options?.strategy === 'auto' ? 'paddle' : options?.strategy || 'paddle';
 
-    if (strategy === 'auto' || strategy === 'system') {
+    if (strategy === 'system') {
       try {
         if (onProgress) onProgress({ status: 'Attempting System OCR...', progress: 0.2 });
-        const text = await ocrService.detectTextWithSystem(imageToScan);
-        if (text && text.trim().length > 0) {
+        const sysResult = await ocrService.detectTextWithSystem(imageToScan);
+        if (sysResult.text && sysResult.text.trim().length > 0) {
           if (onProgress) onProgress({ status: 'System OCR complete', progress: 1 });
-          return text;
+          return sysResult;
         }
       } catch (e) {
-        console.warn('System OCR unavailable or failed:', e);
-        if (strategy === 'system') {
-          throw new Error('System OCR failed and fallback is disabled.');
+        console.warn('System OCR unavailable or failed, falling back to PaddleOCR:', e);
+      }
+    }
+
+    if (strategy === 'paddle' || strategy === 'system') {
+      try {
+        const paddle = await loadPaddleOcr();
+        const result = await paddle.recognizeWithPaddle(imageToScan, onProgress);
+        if ((result.boxes && result.boxes.length > 0) || (result.text && result.text.trim().length > 0)) {
+          return {
+            text: result.text,
+            boxes: result.boxes || [],
+            engine: 'paddle',
+          };
+        }
+        console.warn('PaddleOCR returned empty text, falling back to Tesseract');
+      } catch (err) {
+        console.warn('PaddleOCR failed, falling back to Tesseract:', err);
+        if (onProgress) {
+          onProgress({ status: 'Falling back to Tesseract OCR...', progress: 0.2 });
         }
       }
     }
 
-    if (onProgress) onProgress({ status: 'Loading OCR engine...', progress: 0.25 });
-    const Tesseract = await loadTesseract();
+    return runTesseract(imageToScan, onProgress);
+  },
 
-    if (onProgress) onProgress({ status: 'Starting Tesseract OCR...', progress: 0.3 });
+  parseResult: (ocrResult, dateFormat = 'DD/MM/YYYY') => {
+    if (!ocrResult) return { date: null, time: null, amount: null, merchant: null, mode: 0 };
+    if (typeof ocrResult === 'string') {
+      return parseText(ocrResult, dateFormat);
+    }
+    if (Array.isArray(ocrResult.boxes) && ocrResult.boxes.length > 0) {
+      return parseBoxes(ocrResult.boxes, dateFormat);
+    }
+    return parseText(ocrResult.text || '', dateFormat);
+  },
 
-    const result = await Tesseract.recognize(imageToScan, 'eng', {
-      logger: (m) => {
-        if (onProgress && m.status === 'recognizing text') {
-          onProgress({ status: 'recognizing text', progress: m.progress });
-        }
-      },
-    });
+  preloadPaddleModels: (onProgress) => preloadCachedModels(onProgress),
 
-    return result.data.text;
+  getPaddleModelCacheStatus: () => getCachedModelStatus(),
+
+  clearPaddleModelCache: async () => {
+    if (paddleOcrPromise) {
+      const paddle = await paddleOcrPromise;
+      await paddle.destroyPaddleService();
+    }
+    await clearPaddleModelCacheStorage();
   },
 
   parseText,
+  parseBoxes,
 };

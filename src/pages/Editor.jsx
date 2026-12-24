@@ -6,7 +6,10 @@ import { formatMemo } from '../services/ocrUtils';
 import { llmService } from '../services/llm';
 import { matchingService } from '../services/matching';
 import { compressReceiptImage, generateThumbnail } from '../services/imageUtils';
-import { HOMEBANK_PAYMENT_MODES, mapPaymentMethodToMode } from '../data/paymentModes';
+import {
+  resolveVisiblePaymentModes,
+  mapPaymentMethodToMode,
+} from '../data/paymentModes';
 import { getToday, getCurrentTime, validateDate, validateTime } from '../services/dateUtils';
 import {
   ArrowLeft,
@@ -52,6 +55,7 @@ function Editor() {
   const [categories, setCategories] = useState([]);
   const [payees, setPayees] = useState([]);
   const [payeeDefaults, setPayeeDefaults] = useState({});
+  const [usedPaymentModes, setUsedPaymentModes] = useState([]);
   const [existingTags, setExistingTags] = useState([]);
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
 
@@ -278,8 +282,8 @@ function Editor() {
       setAiErrorMsg('');
 
       try {
-        const strategy = activeSettings.ocrProvider || 'auto';
-        const text = await ocrService.recognize(
+        const strategy = activeSettings.ocrProvider || 'paddle';
+        const ocrResult = await ocrService.recognize(
           imageSource,
           (m) => {
             if (m.status === 'recognizing text') {
@@ -292,7 +296,7 @@ function Editor() {
         );
 
         setOcrStatus('Parsing...');
-        const parsed = ocrService.parseText(text, activeSettings.dateFormat || 'DD/MM/YYYY');
+        const parsed = ocrService.parseResult(ocrResult, activeSettings.dateFormat || 'DD/MM/YYYY');
 
         let bestPayee = parsed.merchant || '';
         if (activePayees.length > 0 && parsed.merchant) {
@@ -324,19 +328,27 @@ function Editor() {
           amount: parsedAmount || prev.amount,
           category: prev.category || memory?.category || xhbDef?.category || activeSettings.defaultCategory || '',
           mode:
-            Number(prev.mode) > 0
-              ? prev.mode
-              : memory?.mode > 0
-                ? memory.mode
-                : xhbDef?.mode > 0
-                  ? xhbDef.mode
-                  : Number(activeSettings.defaultPaymentMode ?? 0),
+            parsed.mode > 0
+              ? parsed.mode
+              : Number(prev.mode) > 0
+                ? prev.mode
+                : memory?.mode > 0
+                  ? memory.mode
+                  : xhbDef?.mode > 0
+                    ? xhbDef.mode
+                    : Number(activeSettings.defaultPaymentMode ?? 0),
         }));
 
+        const engineLabel =
+          ocrResult?.engine === 'paddle'
+            ? 'PaddleOCR'
+            : ocrResult?.engine === 'system'
+              ? 'System OCR'
+              : 'Tesseract OCR';
         setNeedsAiScan(false);
-        setOcrStatus('Local OCR done');
-        showToast({ message: 'Local OCR complete.', type: 'success' });
-        setTimeout(() => setOcrStatus((prev) => (prev === 'Local OCR done' ? '' : prev)), 2500);
+        setOcrStatus(`${engineLabel} done`);
+        showToast({ message: `${engineLabel} complete.`, type: 'success' });
+        setTimeout(() => setOcrStatus((prev) => (prev.endsWith('done') ? '' : prev)), 2500);
       } catch (err) {
         console.error('Local OCR Error:', err);
         setOcrStatus('OCR Error');
@@ -418,6 +430,7 @@ function Editor() {
       setCategories(loadedCategories);
       setPayees(loadedPayees);
       setPayeeDefaults(loadedDefaults);
+      setUsedPaymentModes(cache.usedPaymentModes || []);
       setExistingTags(loadedTags);
       setSettings(loadedSettings);
 
@@ -644,6 +657,11 @@ function Editor() {
   const hasAiConfigured = Boolean(settings.aiConfig?.apiKey && settings.aiConfig?.model);
   const tagSuggestions = getTagSuggestions();
   const currency = settings.currencySymbol || '$';
+  const visibleModes = resolveVisiblePaymentModes({
+    visiblePaymentModes: settings.visiblePaymentModes,
+    usedPaymentModes,
+    currentMode: formData.mode,
+  });
 
   return (
     <div className="flex flex-col gap-6 max-w-4xl mx-auto pb-8">
@@ -965,7 +983,7 @@ function Editor() {
                 onChange={handleChange}
                 className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-950 dark:border-slate-800 dark:text-slate-100"
               >
-                {HOMEBANK_PAYMENT_MODES.map((m) => (
+                {visibleModes.map((m) => (
                   <option key={m.value} value={m.value}>
                     {m.label}
                   </option>

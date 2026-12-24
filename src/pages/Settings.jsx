@@ -3,7 +3,12 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { storageService, DEFAULT_SETTINGS } from '../services/storage';
 import { xhbParser } from '../services/xhbParser';
 import { llmService } from '../services/llm';
-import { HOMEBANK_PAYMENT_MODES } from '../data/paymentModes';
+import { ocrService } from '../services/ocr';
+import {
+  HOMEBANK_PAYMENT_MODES,
+  DEFAULT_VISIBLE_PAYMENT_MODES,
+  resolveVisiblePaymentModes,
+} from '../data/paymentModes';
 import {
   Trash2,
   Database,
@@ -15,6 +20,11 @@ import {
   Calendar,
   Coffee,
   Github,
+  Scan,
+  Download,
+  ChevronUp,
+  ChevronDown,
+  RotateCcw,
 } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
@@ -41,29 +51,41 @@ function Settings() {
   const { showToast } = useToast();
 
   const [settings, setSettings] = useState({ ...DEFAULT_SETTINGS });
-  const [cache, setCache] = useState({ categories: [], payees: [], payeeDefaults: {}, tags: [] });
+  const [cache, setCache] = useState({
+    categories: [],
+    payees: [],
+    payeeDefaults: {},
+    tags: [],
+    usedPaymentModes: [],
+  });
   const [syncMeta, setSyncMeta] = useState({ lastSync: null, fileDate: null });
   const [importStatus, setImportStatus] = useState({ type: '', message: '' });
   const [aiConfig, setAiConfig] = useState({ ...DEFAULT_AI_CONFIG });
   const [aiStatus, setAiStatus] = useState({ type: '', message: '' });
   const [showClearModal, setShowClearModal] = useState(false);
+  const [ocrCacheStatus, setOcrCacheStatus] = useState({ cached: false, sizeBytes: 0 });
+  const [ocrDownloadState, setOcrDownloadState] = useState({ active: false, status: '', progress: 0 });
+  const [showModeManager, setShowModeManager] = useState(false);
 
   const aiSectionRef = useRef(null);
+  const ocrSectionRef = useRef(null);
   const importSectionRef = useRef(null);
   const defaultsSectionRef = useRef(null);
 
   useEffect(() => {
     const loadSettings = async () => {
       await storageService.migrateFromLegacy();
-      const [storedSettings, storedCache, storedSync] = await Promise.all([
+      const [storedSettings, storedCache, storedSync, cacheStatus] = await Promise.all([
         storageService.getSettings(),
         storageService.getCache(),
         storageService.getSyncMeta(),
+        ocrService.getPaddleModelCacheStatus().catch(() => ({ cached: false, sizeBytes: 0 })),
       ]);
 
       setSettings(storedSettings);
       setCache(storedCache);
       setSyncMeta(storedSync);
+      setOcrCacheStatus(cacheStatus);
 
       if (storedSettings.aiConfig) {
         setAiConfig({ ...DEFAULT_AI_CONFIG, ...storedSettings.aiConfig });
@@ -76,6 +98,7 @@ function Settings() {
   useEffect(() => {
     const refMap = {
       ai: aiSectionRef,
+      ocr: ocrSectionRef,
       import: importSectionRef,
       defaults: defaultsSectionRef,
     };
@@ -105,7 +128,8 @@ function Settings() {
         setCache(parsedData);
         setSyncMeta(nextSync);
         const defaultCount = Object.keys(parsedData.payeeDefaults || {}).length;
-        const msg = `Loaded ${parsedData.categories.length} categories, ${parsedData.payees.length} payees (${defaultCount} with defaults), and ${parsedData.tags.length} tags.`;
+        const modeCount = parsedData.usedPaymentModes?.length || 0;
+        const msg = `Loaded ${parsedData.categories.length} categories, ${parsedData.payees.length} payees (${defaultCount} with defaults), ${parsedData.tags.length} tags${modeCount > 0 ? `, and ${modeCount} payment modes` : ''}.`;
         setImportStatus({ type: 'success', message: msg });
         showToast({ message: 'HomeBank file imported!', type: 'success' });
       } catch (error) {
@@ -195,6 +219,74 @@ function Settings() {
     setAiStatus({ type: '', message: '' });
     showToast({ message: 'AI key removed.', type: 'info' });
   };
+
+  const handleDownloadOcrModels = async () => {
+    setOcrDownloadState({ active: true, status: 'Starting download...', progress: 0 });
+    try {
+      const status = await ocrService.preloadPaddleModels((m) => {
+        setOcrDownloadState({ active: true, status: m.status, progress: m.progress || 0 });
+      });
+      setOcrCacheStatus(status);
+      showToast({ message: 'PaddleOCR models cached for offline use!', type: 'success' });
+    } catch (err) {
+      console.error(err);
+      showToast({ message: `Model download failed: ${err.message}`, type: 'error' });
+    } finally {
+      setOcrDownloadState({ active: false, status: '', progress: 0 });
+    }
+  };
+
+  const handleClearOcrCache = async () => {
+    await ocrService.clearPaddleModelCache();
+    setOcrCacheStatus({ cached: false, sizeBytes: 0 });
+    showToast({ message: 'Offline OCR model cache cleared.', type: 'info' });
+  };
+
+  const visibleModes = resolveVisiblePaymentModes({
+    visiblePaymentModes: settings.visiblePaymentModes,
+    usedPaymentModes: cache.usedPaymentModes,
+    currentMode: settings.defaultPaymentMode,
+  });
+
+  const activeNonZeroModeIds = visibleModes.filter((m) => m.value !== 0).map((m) => m.value);
+
+  const handleTogglePaymentMode = async (modeValue) => {
+    const current = [...activeNonZeroModeIds];
+    const idx = current.indexOf(modeValue);
+    if (idx >= 0) {
+      current.splice(idx, 1);
+    } else {
+      current.push(modeValue);
+    }
+    await updateSetting('visiblePaymentModes', current);
+  };
+
+  const handleMovePaymentMode = async (modeValue, direction) => {
+    const current = [...activeNonZeroModeIds];
+    const idx = current.indexOf(modeValue);
+    const targetIdx = idx + direction;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= current.length) return;
+    [current[idx], current[targetIdx]] = [current[targetIdx], current[idx]];
+    await updateSetting('visiblePaymentModes', current);
+  };
+
+  const handleUseXhbModes = async () => {
+    await updateSetting('visiblePaymentModes', null);
+    showToast({ message: 'Synced visible payment modes to your .xhb file.', type: 'success' });
+  };
+
+  const handleResetAllModes = async () => {
+    await updateSetting('visiblePaymentModes', [...DEFAULT_VISIBLE_PAYMENT_MODES]);
+    showToast({ message: 'Reset payment modes to standard defaults.', type: 'info' });
+  };
+
+  const manageableModes = HOMEBANK_PAYMENT_MODES.filter((m) => m.value !== 0);
+  const orderedManageableModes = [
+    ...activeNonZeroModeIds
+      .map((id) => manageableModes.find((m) => m.value === id))
+      .filter(Boolean),
+    ...manageableModes.filter((m) => !activeNonZeroModeIds.includes(m.value)),
+  ];
 
   const payeeDefaultCount = Object.keys(cache.payeeDefaults || {}).length;
 
@@ -343,6 +435,95 @@ function Settings() {
                 <Button variant="outline" onClick={clearAiConfig} title="Remove AI key">
                   Remove
                 </Button>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Local OCR Engine Section */}
+      <div
+        ref={ocrSectionRef}
+        className={cn(
+          'rounded-lg scroll-mt-20 transition-shadow',
+          sectionParam === 'ocr' && 'ring-2 ring-emerald-500 ring-offset-2 dark:ring-offset-slate-900'
+        )}
+      >
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 dark:text-slate-100">
+              <Scan className="h-5 w-5 text-brand-600 dark:text-brand-400" />
+              Local OCR Engine
+            </CardTitle>
+            <CardDescription className="dark:text-slate-400">
+              Used when no AI key is configured or when tapping Local OCR offline.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-2">
+              <Label className="dark:text-slate-200">Preferred Engine</Label>
+              <select
+                name="ocrProvider"
+                value={settings.ocrProvider || 'paddle'}
+                onChange={handleSettingChange}
+                className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-950 dark:border-slate-800 dark:text-slate-100"
+              >
+                <option value="paddle">PaddleOCR (Recommended — High Accuracy ONNX)</option>
+                <option value="tesseract">Tesseract.js (Lightweight Fallback)</option>
+                <option value="system">System Live Text (Experimental, auto-fallback)</option>
+              </select>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                PaddleOCR runs PP-OCRv5 locally via WebGPU/WASM with row-aware total detection, and automatically fails over to Tesseract if unavailable.
+              </p>
+            </div>
+
+            <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-100 dark:bg-slate-900/60 dark:border-slate-800 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                    Offline PaddleOCR Models (English)
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {ocrCacheStatus.cached
+                      ? `Cached offline (${(ocrCacheStatus.sizeBytes / (1024 * 1024)).toFixed(1)} MB)`
+                      : 'Not downloaded yet (~12 MB fetched on first scan or via button)'}
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  {!ocrCacheStatus.cached ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={ocrDownloadState.active}
+                      onClick={handleDownloadOcrModels}
+                      className="gap-1.5"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      {ocrDownloadState.active ? 'Downloading...' : 'Download for Offline'}
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={handleClearOcrCache}
+                      className="gap-1.5 text-slate-600 dark:text-slate-300"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" /> Clear Cache
+                    </Button>
+                  )}
+                </div>
+              </div>
+
+              {ocrDownloadState.active && (
+                <div className="space-y-1">
+                  <div className="w-full h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-emerald-500 transition-all duration-200"
+                      style={{ width: `${Math.round((ocrDownloadState.progress || 0) * 100)}%` }}
+                    />
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">{ocrDownloadState.status}</p>
+                </div>
               )}
             </div>
           </CardContent>
@@ -520,22 +701,111 @@ function Settings() {
             </div>
 
             <div className="space-y-2">
-              <Label className="dark:text-slate-200">Default Payment Mode</Label>
+              <div className="flex items-center justify-between gap-2">
+                <Label className="dark:text-slate-200">Default Payment Mode</Label>
+                <button
+                  type="button"
+                  onClick={() => setShowModeManager((prev) => !prev)}
+                  className="text-xs font-medium text-emerald-600 dark:text-emerald-400 hover:underline"
+                >
+                  {showModeManager ? 'Hide Mode Manager' : 'Customize Modes'}
+                </button>
+              </div>
               <select
                 name="defaultPaymentMode"
                 value={settings.defaultPaymentMode ?? 0}
                 onChange={handleSettingChange}
                 className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-950 dark:border-slate-800 dark:text-slate-100"
               >
-                {HOMEBANK_PAYMENT_MODES.map((m) => (
+                {visibleModes.map((m) => (
                   <option key={m.value} value={m.value}>
                     {m.label}
                   </option>
                 ))}
               </select>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Exported in HomeBank's CSV mode column (overridden by AI/payee memory when detected).
+                Includes HomeBank 5.8+ modes (like Mobile Phone).{' '}
+                {settings.visiblePaymentModes === null && cache.usedPaymentModes?.length > 0
+                  ? `Showing ${cache.usedPaymentModes.length} modes detected in your .xhb file.`
+                  : 'Customize visibility and order to match your HomeBank preferences.'}
               </p>
+
+              {showModeManager && (
+                <div className="mt-2 p-3 rounded-lg border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900/60 space-y-3">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                      Visible Modes & Order (None is always shown)
+                    </span>
+                    <div className="flex gap-1.5">
+                      {cache.usedPaymentModes?.length > 0 && (
+                        <Button size="sm" variant="outline" className="h-7 text-xs px-2" onClick={handleUseXhbModes}>
+                          Use .xhb Detected
+                        </Button>
+                      )}
+                      <Button size="sm" variant="ghost" className="h-7 text-xs px-2 gap-1" onClick={handleResetAllModes}>
+                        <RotateCcw className="h-3 w-3" /> Reset
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
+                    {orderedManageableModes.map((mode) => {
+                      const isEnabled = activeNonZeroModeIds.includes(mode.value);
+                      const enabledIndex = activeNonZeroModeIds.indexOf(mode.value);
+                      const isInXhb = cache.usedPaymentModes?.includes(mode.value);
+                      return (
+                        <div
+                          key={mode.value}
+                          className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded bg-white border border-slate-100 dark:bg-slate-950 dark:border-slate-800 text-xs"
+                        >
+                          <label className="flex items-center gap-2 cursor-pointer flex-1 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={isEnabled}
+                              onChange={() => handleTogglePaymentMode(mode.value)}
+                              className="rounded accent-emerald-600"
+                            />
+                            <span className={cn('truncate', !isEnabled && 'text-slate-400 line-through')}>
+                              {mode.label}
+                            </span>
+                            {isInXhb && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                                .xhb
+                              </span>
+                            )}
+                            {mode.csvUnsupported && (
+                              <span className="text-[10px] text-amber-600 dark:text-amber-400">
+                                (imports as Transfer)
+                              </span>
+                            )}
+                          </label>
+                          {isEnabled && (
+                            <div className="flex items-center gap-0.5 shrink-0">
+                              <button
+                                type="button"
+                                disabled={enabledIndex <= 0}
+                                onClick={() => handleMovePaymentMode(mode.value, -1)}
+                                className="p-1 text-slate-400 hover:text-slate-700 disabled:opacity-30 dark:hover:text-slate-200"
+                                aria-label={`Move ${mode.label} up`}
+                              >
+                                <ChevronUp className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={enabledIndex >= activeNonZeroModeIds.length - 1}
+                                onClick={() => handleMovePaymentMode(mode.value, 1)}
+                                className="p-1 text-slate-400 hover:text-slate-700 disabled:opacity-30 dark:hover:text-slate-200"
+                                aria-label={`Move ${mode.label} down`}
+                              >
+                                <ChevronDown className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="space-y-2">

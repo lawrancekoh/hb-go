@@ -9,6 +9,9 @@ export default defineConfig({
     Module: {},
     '__APP_VERSION__': JSON.stringify(version),
   },
+  optimizeDeps: {
+    exclude: ['onnxruntime-web'],
+  },
   plugins: [
     react(),
     VitePWA({
@@ -17,6 +20,9 @@ export default defineConfig({
       strategies: 'injectManifest',
       srcDir: 'src',
       filename: 'sw.js',
+      injectManifest: {
+        globIgnores: ['**/*.wasm'],
+      },
       manifest: {
         name: 'HB Go',
         short_name: 'HB Go',
