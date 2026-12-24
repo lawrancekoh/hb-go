@@ -22,7 +22,6 @@ const Button = React.forwardRef(({
   className,
   variant = 'default',
   size = 'default',
-  asChild = false,
   href,
   type = 'button',
   ...props
@@ -54,4 +53,4 @@ const Button = React.forwardRef(({
 
 Button.displayName = 'Button';
 
-export { Button, buttonVariants };
+export { Button };

@@ -1,179 +1,440 @@
 import { Link, useNavigate } from 'react-router-dom';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { storageService } from '../services/storage';
 import { csvService } from '../services/csv';
-import { Camera, Trash2, Download, Tag, Plus, Sparkles, Share2 } from 'lucide-react';
+import { getToday } from '../services/dateUtils';
+import { getPaymentModeLabel } from '../data/paymentModes';
+import {
+  Camera,
+  Trash2,
+  Download,
+  Tag,
+  Plus,
+  Sparkles,
+  Share2,
+  Search,
+  CheckCircle2,
+  Clock,
+  CreditCard,
+  X,
+} from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { Card, CardContent } from '../components/ui/Card';
+import { Input } from '../components/ui/Input';
+import ConfirmModal from '../components/ui/ConfirmModal';
+import { useToast } from '../components/ui/ToastContext';
+import { cn } from '../lib/utils';
+
+const formatCurrency = (amount, symbol = '$') => {
+  const num = Number.parseFloat(amount || 0);
+  const safe = Number.isFinite(num) ? num : 0;
+  const sign = safe < 0 ? '-' : '';
+  return `${sign}${symbol}${Math.abs(safe).toFixed(2)}`;
+};
 
 function Home() {
   const [transactions, setTransactions] = useState([]);
   const [isAiEnabled, setIsAiEnabled] = useState(false);
+  const [currencySymbol, setCurrencySymbol] = useState('$');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all'); // all | pending | needs_ai | exported
+  const [confirmState, setConfirmState] = useState(null);
   const navigate = useNavigate();
+  const { showToast } = useToast();
 
-  const loadTransactions = useCallback(async () => {
-    const txs = await storageService.getTransactions();
-    // Sort by date desc, then time desc
+  const loadData = useCallback(async () => {
+    await storageService.migrateFromLegacy();
+    const [txs, settings] = await Promise.all([
+      storageService.getTransactions(),
+      storageService.getSettings(),
+    ]);
+
     txs.sort((a, b) => {
-      const dateDiff = new Date(b.date) - new Date(a.date);
-      if (dateDiff !== 0) return dateDiff;
-      // If dates are equal, sort by time descending
-      return (b.time || '').localeCompare(a.time || '');
+      const dateCompare = (b.date || '').localeCompare(a.date || '');
+      if (dateCompare !== 0) return dateCompare;
+      const timeCompare = (b.time || '').localeCompare(a.time || '');
+      if (timeCompare !== 0) return timeCompare;
+      return (b.createdAt || '').localeCompare(a.createdAt || '');
     });
-    setTransactions(txs);
-  }, []);
 
-  const checkAiConfig = useCallback(() => {
-      const config = localStorage.getItem('hb_ai_config');
-      if (config) {
-          try {
-            const parsed = JSON.parse(config);
-            if (parsed.apiKey) setIsAiEnabled(true);
-          } catch (e) {
-            // ignore error
-          }
-      }
+    setTransactions(txs);
+    setCurrencySymbol(settings.currencySymbol || '$');
+    setIsAiEnabled(Boolean(settings.aiConfig?.apiKey));
   }, []);
 
   useEffect(() => {
+    let active = true;
     const init = async () => {
-        await loadTransactions();
-        checkAiConfig();
+      await storageService.migrateFromLegacy();
+      const [txs, settings] = await Promise.all([
+        storageService.getTransactions(),
+        storageService.getSettings(),
+      ]);
+      if (!active) return;
+
+      txs.sort((a, b) => {
+        const dateCompare = (b.date || '').localeCompare(a.date || '');
+        if (dateCompare !== 0) return dateCompare;
+        const timeCompare = (b.time || '').localeCompare(a.time || '');
+        if (timeCompare !== 0) return timeCompare;
+        return (b.createdAt || '').localeCompare(a.createdAt || '');
+      });
+
+      setTransactions(txs);
+      setCurrencySymbol(settings.currencySymbol || '$');
+      setIsAiEnabled(Boolean(settings.aiConfig?.apiKey));
     };
     init();
-  }, [loadTransactions, checkAiConfig]);
+    return () => {
+      active = false;
+    };
+  }, []);
 
-  const handleDelete = async (e, id) => {
+  const counts = useMemo(() => {
+    let pending = 0;
+    let needsAi = 0;
+    let exported = 0;
+    for (const t of transactions) {
+      if (t.exported) exported += 1;
+      else pending += 1;
+      if (t.needsAiScan) needsAi += 1;
+    }
+    return { all: transactions.length, pending, needsAi, exported };
+  }, [transactions]);
+
+  const filteredTransactions = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    return transactions.filter((t) => {
+      if (statusFilter === 'pending' && t.exported) return false;
+      if (statusFilter === 'exported' && !t.exported) return false;
+      if (statusFilter === 'needs_ai' && !t.needsAiScan) return false;
+
+      if (!query) return true;
+      const haystack = [t.payee, t.category, t.memo, t.tags, t.date]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(query);
+    });
+  }, [transactions, searchQuery, statusFilter]);
+
+  const pendingTotal = useMemo(() => {
+    const pendingItems = transactions.filter((t) => !t.exported);
+    return pendingItems.reduce((sum, t) => sum + (Number.parseFloat(t.amount || 0) || 0), 0);
+  }, [transactions]);
+
+  const dailySubtotals = useMemo(() => {
+    return filteredTransactions.reduce((acc, t) => {
+      const date = t.date || 'Unknown Date';
+      acc[date] = (acc[date] || 0) + (Number.parseFloat(t.amount || 0) || 0);
+      return acc;
+    }, {});
+  }, [filteredTransactions]);
+
+  const snapshotWithImages = async (txList) => {
+    return Promise.all(
+      txList.map(async (t) => ({
+        transaction: { ...t },
+        image: t.hasImage ? await storageService.getTransactionImage(t.id) : null,
+      }))
+    );
+  };
+
+  const handleDelete = (e, tx) => {
     e.preventDefault();
-    e.stopPropagation(); // Stop event bubbling to Card click
-    if (confirm('Delete this transaction?')) {
-      await storageService.deleteTransaction(id);
-      loadTransactions();
+    e.stopPropagation();
+    setConfirmState({
+      title: 'Delete transaction?',
+      description: `Remove "${tx.payee || 'Unknown Payee'}" (${formatCurrency(tx.amount, currencySymbol)}) from your Inbox?`,
+      confirmLabel: 'Delete',
+      variant: 'destructive',
+      onConfirm: async () => {
+        setConfirmState(null);
+        const backup = await snapshotWithImages([tx]);
+        await storageService.deleteTransaction(tx.id);
+        await loadData();
+        showToast({
+          message: 'Transaction deleted.',
+          type: 'info',
+          actionLabel: 'Undo',
+          duration: 6000,
+          onAction: async () => {
+            await storageService.restoreTransactions(backup);
+            await loadData();
+          },
+        });
+      },
+    });
+  };
+
+  const runExport = async (actionFn, itemsToExport) => {
+    const csv = csvService.generateCSV(itemsToExport);
+    const filename = `hb-go-export-${getToday()}.csv`;
+    const success = await actionFn(csv, filename);
+
+    if (success) {
+      await storageService.markTransactionsExported(itemsToExport.map((t) => t.id));
+      await loadData();
+      showToast({
+        message: `Exported ${itemsToExport.length} transaction${itemsToExport.length === 1 ? '' : 's'} and marked as Exported.`,
+        type: 'success',
+      });
     }
   };
 
   const processExport = async (actionFn) => {
     if (transactions.length === 0) {
-      alert('No transactions to export.');
+      showToast({ message: 'No transactions to export.', type: 'info' });
       return;
     }
-    const csv = csvService.generateCSV(transactions);
-    const filename = `hb-go-export-${new Date().toISOString().slice(0,10)}.csv`;
 
-    const success = await actionFn(csv, filename);
-
-    if (success) {
-      // Small delay to ensure focus returns to the app after share sheet closes (mobile)
-      setTimeout(async () => {
-        if (confirm('Export successful! Clear exported transactions?')) {
-          await storageService.clearTransactions();
-          loadTransactions();
-        }
-      }, 500);
+    const pendingItems = transactions.filter((t) => !t.exported);
+    if (pendingItems.length > 0) {
+      await runExport(actionFn, pendingItems);
+    } else {
+      setConfirmState({
+        title: 'Re-export all transactions?',
+        description: 'All transactions are already marked as Exported. Do you want to export them again?',
+        confirmLabel: 'Export All',
+        variant: 'default',
+        onConfirm: async () => {
+          setConfirmState(null);
+          await runExport(actionFn, transactions);
+        },
+      });
     }
   };
 
   const handleShare = () => processExport(csvService.exportCSV);
 
-  const handleDownload = () => processExport(async (csv, fname) => {
-    csvService.downloadCSV(csv, fname);
-    return true;
-  });
+  const handleDownload = () =>
+    processExport(async (csv, fname) => {
+      csvService.downloadCSV(csv, fname);
+      return true;
+    });
 
-  const handleClearAll = async () => {
-    if (transactions.length === 0) return;
-    if (confirm('Are you sure you want to delete all transactions? This cannot be undone.')) {
-      await storageService.clearTransactions();
-      loadTransactions();
-    }
+  const handleClearExported = () => {
+    const exportedItems = transactions.filter((t) => t.exported);
+    if (exportedItems.length === 0) return;
+
+    setConfirmState({
+      title: 'Clear exported transactions?',
+      description: `Remove ${exportedItems.length} exported transaction${exportedItems.length === 1 ? '' : 's'} from your Inbox? You can undo right after.`,
+      confirmLabel: 'Clear Exported',
+      variant: 'destructive',
+      onConfirm: async () => {
+        setConfirmState(null);
+        const backup = await snapshotWithImages(exportedItems);
+        for (const tx of exportedItems) {
+          await storageService.deleteTransaction(tx.id);
+        }
+        await loadData();
+        showToast({
+          message: `Cleared ${exportedItems.length} exported transaction${exportedItems.length === 1 ? '' : 's'}.`,
+          type: 'info',
+          actionLabel: 'Undo',
+          duration: 6000,
+          onAction: async () => {
+            await storageService.restoreTransactions(backup);
+            await loadData();
+          },
+        });
+      },
+    });
   };
 
-  const totalAmount = transactions.reduce((sum, t) => sum + parseFloat(t.amount || 0), 0);
+  const handleClearAll = () => {
+    if (transactions.length === 0) return;
+    setConfirmState({
+      title: 'Delete all transactions?',
+      description: `This will remove all ${transactions.length} transactions from your Inbox. You can undo right after.`,
+      confirmLabel: 'Clear All',
+      variant: 'destructive',
+      onConfirm: async () => {
+        setConfirmState(null);
+        const backup = await snapshotWithImages(transactions);
+        await storageService.clearTransactions();
+        await loadData();
+        showToast({
+          message: 'All transactions cleared.',
+          type: 'info',
+          actionLabel: 'Undo',
+          duration: 6000,
+          onAction: async () => {
+            await storageService.restoreTransactions(backup);
+            await loadData();
+          },
+        });
+      },
+    });
+  };
 
-  const dailySubtotals = transactions.reduce((acc, t) => {
-    const date = t.date || 'Unknown Date';
-    if (!acc[date]) acc[date] = 0;
-    acc[date] += parseFloat(t.amount || 0);
-    return acc;
-  }, {});
-
-  // Helper function for date headers
   const formatDateHeader = (dateStr) => {
     if (!dateStr) return 'Unknown Date';
-
-    // We treat the dateStr (YYYY-MM-DD) as a local date.
     const [y, m, d] = dateStr.split('-').map(Number);
+    if (!y || !m || !d) return dateStr;
     const date = new Date(y, m - 1, d);
-
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-
-    const diffTime = today - date;
-    const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
+    const diffDays = Math.round((today - date) / (1000 * 60 * 60 * 24));
 
     if (diffDays === 0) return 'Today';
     if (diffDays === 1) return 'Yesterday';
 
     return new Intl.DateTimeFormat('en-US', {
-        weekday: 'short',
-        month: 'short',
-        day: 'numeric',
-        year: date.getFullYear() !== today.getFullYear() ? 'numeric' : undefined
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      year: date.getFullYear() !== today.getFullYear() ? 'numeric' : undefined,
     }).format(date);
   };
 
+  const filterChips = [
+    { id: 'all', label: 'All', count: counts.all },
+    { id: 'pending', label: 'Pending', count: counts.pending },
+    { id: 'needs_ai', label: 'Needs AI Scan', count: counts.needsAi },
+    { id: 'exported', label: 'Exported', count: counts.exported },
+  ];
+
   return (
-    <div className="flex flex-col gap-6 pb-20 relative min-h-[80vh]">
+    <div className="flex flex-col gap-5 pb-20 relative min-h-[80vh]">
+      <ConfirmModal
+        isOpen={Boolean(confirmState)}
+        title={confirmState?.title}
+        description={confirmState?.description}
+        confirmLabel={confirmState?.confirmLabel}
+        variant={confirmState?.variant}
+        onConfirm={confirmState?.onConfirm}
+        onCancel={() => setConfirmState(null)}
+      />
 
       {/* Summary Card */}
       <Card className="bg-gradient-to-br from-slate-800 to-slate-900 text-white border-none shadow-lg dark:from-slate-800 dark:to-slate-950">
-          <CardContent className="p-6 flex flex-col md:flex-row gap-4 md:gap-0 justify-between items-start md:items-center">
-              <div>
-                  <p className="text-slate-300 text-sm font-medium">Total Pending</p>
-                  <p className="text-4xl font-bold mt-1 text-emerald-400 break-words">${totalAmount.toFixed(2)}</p>
-                  <p className="text-slate-400 text-xs mt-2">{transactions.length} transactions</p>
-              </div>
-              <div className="flex gap-2 w-full md:w-auto">
-                <Button
-                  href="/editor/new"
-                  variant="secondary"
-                  size="sm"
-                  className="hidden md:inline-flex gap-2 bg-emerald-500 text-white hover:bg-emerald-600 border-0 dark:bg-emerald-600 dark:text-white"
-                >
-                  <Plus className="h-4 w-4" /> New Transaction
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={handleShare}
-                  disabled={transactions.length === 0}
-                  className="gap-2 bg-white/10 hover:bg-white/20 text-white border-0"
-                >
-                    <Share2 className="h-4 w-4" /> Share
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={handleDownload}
-                  disabled={transactions.length === 0}
-                  className="gap-2 bg-white/10 hover:bg-white/20 text-white border-0"
-                  title="Save to device"
-                >
-                    <Download className="h-4 w-4" /> Save
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={handleClearAll}
-                  disabled={transactions.length === 0}
-                  className="gap-2 bg-white/10 hover:bg-red-500/50 text-white border-0"
-                  title="Clear all"
-                >
-                    <Trash2 className="h-4 w-4" /> Clear
-                </Button>
-              </div>
-          </CardContent>
+        <CardContent className="p-6 flex flex-col gap-5">
+          <div className="flex flex-col sm:flex-row gap-4 justify-between items-start sm:items-center">
+            <div className="min-w-0 shrink-0">
+              <p className="text-slate-300 text-sm font-medium">Total Pending</p>
+              <p className="text-4xl font-bold mt-1 text-emerald-400 tabular-nums">
+                {formatCurrency(pendingTotal, currencySymbol)}
+              </p>
+              <p className="text-slate-400 text-xs mt-2">
+                {counts.pending} pending
+                {counts.exported > 0 ? ` • ${counts.exported} exported` : ''}
+                {counts.needsAi > 0 ? ` • ${counts.needsAi} need AI scan` : ''}
+              </p>
+            </div>
+            <Button
+              href="/editor/new"
+              variant="secondary"
+              size="sm"
+              className="hidden md:inline-flex gap-2 bg-emerald-500 text-white hover:bg-emerald-600 border-0 dark:bg-emerald-600 dark:text-white shrink-0"
+            >
+              <Plus className="h-4 w-4" /> New Transaction
+            </Button>
+          </div>
+          <div className="flex flex-wrap gap-2 pt-3 border-t border-white/10">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={handleShare}
+              disabled={transactions.length === 0}
+              className="gap-2 bg-white/10 hover:bg-white/20 text-white border-0"
+              title={counts.pending > 0 ? 'Share pending CSV' : 'Re-export CSV'}
+            >
+              <Share2 className="h-4 w-4" /> Share
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={handleDownload}
+              disabled={transactions.length === 0}
+              className="gap-2 bg-white/10 hover:bg-white/20 text-white border-0"
+              title="Save CSV to device"
+            >
+              <Download className="h-4 w-4" /> Save
+            </Button>
+            {counts.exported > 0 && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={handleClearExported}
+                className="gap-2 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border-0"
+                title="Clear exported transactions"
+              >
+                <CheckCircle2 className="h-4 w-4" /> Clear Exported
+              </Button>
+            )}
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={handleClearAll}
+              disabled={transactions.length === 0}
+              className="gap-2 bg-white/10 hover:bg-red-500/50 text-white border-0 sm:ml-auto"
+              title="Clear all"
+            >
+              <Trash2 className="h-4 w-4" /> Clear
+            </Button>
+          </div>
+        </CardContent>
       </Card>
+
+      {/* Search & Filter Chips */}
+      {transactions.length > 0 && (
+        <div className="flex flex-col gap-3">
+          <div className="relative">
+            <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search payee, category, memo, tags..."
+              className="pl-9 pr-9 bg-white dark:bg-slate-950 dark:text-slate-100"
+              aria-label="Search transactions"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 p-1"
+                aria-label="Clear search"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {filterChips.map((chip) => {
+              const active = statusFilter === chip.id;
+              return (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={() => setStatusFilter(chip.id)}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors border',
+                    active
+                      ? 'bg-slate-900 text-white border-slate-900 dark:bg-emerald-600 dark:border-emerald-600 dark:text-white'
+                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-300 dark:border-slate-700 dark:hover:bg-slate-800'
+                  )}
+                >
+                  <span>{chip.label}</span>
+                  <span
+                    className={cn(
+                      'px-1.5 py-0.5 rounded-full text-[10px]',
+                      active
+                        ? 'bg-white/20 text-white'
+                        : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                    )}
+                  >
+                    {chip.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Transaction List */}
       <div className="flex flex-col gap-3">
@@ -183,72 +444,133 @@ function Home() {
             className="block text-center py-12 px-4 border-2 border-dashed border-slate-200 rounded-lg bg-slate-50 hover:bg-slate-100 transition-colors cursor-pointer group dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-800/80"
           >
             <div className="bg-white p-3 rounded-full w-fit mx-auto shadow-sm mb-4 group-hover:scale-110 transition-transform relative dark:bg-slate-700">
-                <Camera className="h-8 w-8 text-brand-600 dark:text-brand-400" />
-                {isAiEnabled && (
-                    <div className="absolute -top-1 -right-1 bg-brand-600 text-white rounded-full p-1 border-2 border-white dark:border-slate-700">
-                        <Sparkles className="h-3 w-3" />
-                    </div>
-                )}
+              <Camera className="h-8 w-8 text-brand-600 dark:text-brand-400" />
+              {isAiEnabled && (
+                <div className="absolute -top-1 -right-1 bg-brand-600 text-white rounded-full p-1 border-2 border-white dark:border-slate-700">
+                  <Sparkles className="h-3 w-3" />
+                </div>
+              )}
             </div>
-            <h3 className="text-lg font-medium text-slate-900 dark:text-slate-100">No transactions yet</h3>
+            <h3 className="text-lg font-medium text-slate-900 dark:text-slate-100">
+              No transactions yet
+            </h3>
             <p className="text-slate-500 text-sm mt-1 max-w-xs mx-auto dark:text-slate-400">
-              {isAiEnabled ? "Tap here to start an AI receipt scan." : "Tap here or the button below to scan your first receipt."}
+              {isAiEnabled
+                ? 'Tap here to start an AI receipt scan.'
+                : 'Tap here or the button below to scan your first receipt.'}
             </p>
           </Link>
+        ) : filteredTransactions.length === 0 ? (
+          <div className="text-center py-10 px-4 border border-dashed border-slate-200 rounded-lg bg-white dark:border-slate-700 dark:bg-slate-900">
+            <p className="text-sm text-slate-600 dark:text-slate-400">
+              No transactions match your search or filter.
+            </p>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="mt-2"
+              onClick={() => {
+                setSearchQuery('');
+                setStatusFilter('all');
+              }}
+            >
+              Reset filters
+            </Button>
+          </div>
         ) : (
-          transactions.map((t, index) => {
-            const showHeader = index === 0 || t.date !== transactions[index - 1].date;
+          filteredTransactions.map((t, index) => {
+            const showHeader = index === 0 || t.date !== filteredTransactions[index - 1].date;
+            const amountNum = Number.parseFloat(t.amount || 0) || 0;
+            const modeNum = Number.parseInt(t.mode, 10) || 0;
 
             return (
               <div key={t.id}>
                 {showHeader && (
-                    <div className="flex justify-between items-center mt-6 mb-2 pl-1 pr-1">
-                        <h3 className="text-xs font-bold text-slate-500/80 uppercase tracking-wider dark:text-slate-400/80">
-                            {formatDateHeader(t.date)}
-                        </h3>
-                        <span className="text-xs font-bold text-slate-500/80 dark:text-slate-400/80">
-                            {(dailySubtotals[t.date || 'Unknown Date'] || 0) < 0 ? '-' : ''}${(Math.abs(dailySubtotals[t.date || 'Unknown Date'] || 0)).toFixed(2)}
-                        </span>
-                    </div>
+                  <div className="flex justify-between items-center mt-5 mb-2 px-1">
+                    <h3 className="text-xs font-bold text-slate-500/80 uppercase tracking-wider dark:text-slate-400/80">
+                      {formatDateHeader(t.date)}
+                    </h3>
+                    <span className="text-xs font-bold text-slate-500/80 dark:text-slate-400/80">
+                      {formatCurrency(dailySubtotals[t.date || 'Unknown Date'] || 0, currencySymbol)}
+                    </span>
+                  </div>
                 )}
                 <div onClick={() => navigate(`/editor/${t.id}`)} className="cursor-pointer group">
-                    <Card className="hover:shadow-md transition-shadow duration-200 border-l-4 border-l-transparent hover:border-l-brand-600 dark:hover:border-l-brand-400">
-                        <CardContent className="p-4 flex justify-between items-center">
-                            <div className="flex gap-4 items-center overflow-hidden">
-                                {/* Category Icon / Placeholder */}
-                                <div className="h-10 w-10 rounded-full bg-slate-100 flex items-center justify-center flex-shrink-0 text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-                                    {t.image ? (
-                                        <img src={t.image} className="h-full w-full object-cover rounded-full" alt="Receipt" />
-                                    ) : (
-                                        <Tag className="h-5 w-5" />
-                                    )}
-                                </div>
+                  <Card
+                    className={cn(
+                      'hover:shadow-md transition-shadow duration-200 border-l-4 border-l-transparent hover:border-l-brand-600 dark:hover:border-l-brand-400',
+                      t.exported && 'opacity-75'
+                    )}
+                  >
+                    <CardContent className="p-4 flex justify-between items-center gap-3">
+                      <div className="flex gap-3 items-center overflow-hidden min-w-0">
+                        <div className="h-10 w-10 rounded-full bg-slate-100 flex items-center justify-center flex-shrink-0 text-slate-500 dark:bg-slate-800 dark:text-slate-400 overflow-hidden">
+                          {t.thumbnail ? (
+                            <img src={t.thumbnail} className="h-full w-full object-cover" alt="Receipt" />
+                          ) : (
+                            <Tag className="h-5 w-5" />
+                          )}
+                        </div>
 
-                                <div className="min-w-0">
-                                    <h3 className="font-semibold text-slate-900 truncate dark:text-slate-100">{t.payee || 'Unknown Payee'}</h3>
-                                    <p className="text-xs text-slate-500 truncate flex items-center gap-1 dark:text-slate-400">
-                                        {t.date}
-                                        {t.time && <span>• {t.time}</span>}
-                                        {t.category && <span className="bg-slate-100 px-1.5 py-0.5 rounded text-slate-600 ml-1 dark:bg-slate-800 dark:text-slate-300">{t.category}</span>}
-                                    </p>
-                                </div>
-                            </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <h3 className="font-semibold text-slate-900 truncate dark:text-slate-100">
+                              {t.payee || 'Unknown Payee'}
+                            </h3>
+                          </div>
+                          <div className="text-xs text-slate-500 flex flex-wrap items-center gap-1.5 mt-0.5 dark:text-slate-400">
+                            <span>{t.date}</span>
+                            {t.time && <span>• {t.time}</span>}
+                            {t.category && (
+                              <span className="bg-slate-100 px-1.5 py-0.5 rounded text-slate-600 dark:bg-slate-800 dark:text-slate-300 truncate max-w-[160px]">
+                                {t.category}
+                              </span>
+                            )}
+                            {modeNum > 0 && (
+                              <span className="inline-flex items-center gap-0.5 bg-slate-100 px-1.5 py-0.5 rounded text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                                <CreditCard className="h-3 w-3" />
+                                {getPaymentModeLabel(modeNum)}
+                              </span>
+                            )}
+                            {t.needsAiScan && (
+                              <span className="inline-flex items-center gap-0.5 bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded font-medium dark:bg-amber-900/40 dark:text-amber-300">
+                                <Clock className="h-3 w-3" />
+                                Needs AI Scan
+                              </span>
+                            )}
+                            {t.exported && (
+                              <span className="inline-flex items-center gap-0.5 bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-medium dark:bg-emerald-900/40 dark:text-emerald-300">
+                                <CheckCircle2 className="h-3 w-3" />
+                                Exported
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
 
-                            <div className="flex flex-col items-end gap-1">
-                                <span className="font-bold text-slate-900 text-lg dark:text-slate-100">
-                                    {parseFloat(t.amount).toFixed(2)}
-                                </span>
-                                <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-8 w-8 text-slate-400 hover:text-red-600 hover:bg-red-50 -mr-2 dark:text-slate-500 dark:hover:bg-red-900/20 dark:hover:text-red-400"
-                                    onClick={(e) => handleDelete(e, t.id)}
-                                >
-                                    <Trash2 className="h-4 w-4" />
-                                </Button>
-                            </div>
-                        </CardContent>
-                    </Card>
+                      <div className="flex flex-col items-end gap-1 shrink-0">
+                        <span
+                          className={cn(
+                            'font-bold text-lg font-mono',
+                            amountNum > 0
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-slate-900 dark:text-slate-100'
+                          )}
+                        >
+                          {formatCurrency(amountNum, currencySymbol)}
+                        </span>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8 text-slate-400 hover:text-red-600 hover:bg-red-50 -mr-2 dark:text-slate-500 dark:hover:bg-red-900/20 dark:hover:text-red-400"
+                          onClick={(e) => handleDelete(e, t)}
+                          aria-label={`Delete ${t.payee || 'transaction'}`}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
                 </div>
               </div>
             );
@@ -259,14 +581,13 @@ function Home() {
       {/* Floating Action Button */}
       <div className="fixed bottom-6 right-6 z-40 md:hidden">
         <Button
-            href="/editor/new"
-            className="h-14 w-14 rounded-full shadow-xl bg-emerald-500 hover:bg-emerald-600 p-0 flex items-center justify-center transition-transform hover:scale-105 active:scale-95"
-            aria-label="New Transaction"
+          href="/editor/new"
+          className="h-14 w-14 rounded-full shadow-xl bg-emerald-500 hover:bg-emerald-600 p-0 flex items-center justify-center transition-transform hover:scale-105 active:scale-95"
+          aria-label="New Transaction"
         >
-            <Plus className="h-8 w-8 text-white" />
+          <Plus className="h-8 w-8 text-white" />
         </Button>
       </div>
-
     </div>
   );
 }
