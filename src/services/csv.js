@@ -1,3 +1,5 @@
+import { isValidPaymentMode } from '../data/paymentModes';
+
 const escapeCsvField = (str) =>
   String(str ?? '')
     .replace(/;/g, ',')
@@ -7,8 +9,9 @@ const escapeCsvField = (str) =>
 export const csvService = {
   generateCSV: (transactions) => {
     // HomeBank CSV Format: date;mode;info;payee;memo;amount;category;tags
-    // Mode: 0=None, 1=Credit Card, 2=Check, 3=Cash, 4=Transfer, 5=Internal Transfer,
-    //       6=Debit Card, 7=Standing order, 8=Electronic payment, 9=Deposit, 10=FI fee, 11=Direct Debit
+    // Mode: 0=None, 1=Credit Card, 2=Check, 3=Cash, 4=Bank Transfer, 5=Internal Transfer,
+    //       6=Debit Card, 7=Standing Order, 8=Electronic Payment, 9=Deposit, 10=FI Fee,
+    //       11=Direct Debit, 12=Mobile Phone
     const header = 'date;mode;info;payee;memo;amount;category;tags\n';
 
     const rows = transactions.map((t) => {
@@ -16,9 +19,9 @@ export const csvService = {
       const parsedAmount = Number.parseFloat(t.amount);
       const amount = Number.isFinite(parsedAmount) ? (parsedAmount === 0 ? 0 : parsedAmount) : 0;
 
-      // Mode column (0..11)
+      // Mode column (0..12)
       const parsedMode = Number.parseInt(t.mode, 10);
-      const mode = Number.isInteger(parsedMode) && parsedMode >= 0 && parsedMode <= 11 ? parsedMode : 0;
+      const mode = isValidPaymentMode(parsedMode) ? parsedMode : 0;
 
       // Memo: Prepend [HH:MM] at export time if available and not already prefixed
       let memo = escapeCsvField(t.memo);

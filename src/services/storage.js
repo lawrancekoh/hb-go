@@ -19,10 +19,11 @@ export const DEFAULT_SETTINGS = {
   defaultTag: 'mobile-import',
   defaultCategory: '',
   defaultPaymentMode: 0,
+  visiblePaymentModes: null,
   dateFormat: 'DD/MM/YYYY',
   currencySymbol: '$',
   theme: 'system',
-  ocrProvider: 'auto',
+  ocrProvider: 'paddle',
   aiConfig: null,
   hasOnboarded: false,
 };
@@ -185,6 +186,9 @@ export const storageService = {
         payees,
         payeeDefaults: existingCache.payeeDefaults || {},
         tags,
+        usedPaymentModes: Array.isArray(existingCache.usedPaymentModes)
+          ? existingCache.usedPaymentModes
+          : [],
       },
       IMPORT_CACHE_KEY
     );
@@ -335,7 +339,12 @@ export const storageService = {
   getSettings: async () => {
     const db = await getDb();
     const stored = await db.get(STORE_SETTINGS, SETTINGS_KEY);
-    return { ...DEFAULT_SETTINGS, ...(stored || {}) };
+    const merged = { ...DEFAULT_SETTINGS, ...(stored || {}) };
+    // Upgrade legacy 'auto' OCR strategy to 'paddle'
+    if (merged.ocrProvider === 'auto') {
+      merged.ocrProvider = 'paddle';
+    }
+    return merged;
   },
 
   saveSettings: async (partialOrFull) => {
@@ -358,6 +367,7 @@ export const storageService = {
         payees: Array.isArray(data?.payees) ? data.payees : [],
         payeeDefaults: data?.payeeDefaults || {},
         tags: Array.isArray(data?.tags) ? data.tags : [],
+        usedPaymentModes: Array.isArray(data?.usedPaymentModes) ? data.usedPaymentModes : [],
       },
       IMPORT_CACHE_KEY
     );
@@ -372,6 +382,7 @@ export const storageService = {
         payees: [],
         payeeDefaults: {},
         tags: [],
+        usedPaymentModes: [],
       };
     }
     return {
@@ -379,6 +390,7 @@ export const storageService = {
       payees: Array.isArray(data.payees) ? data.payees : [],
       payeeDefaults: data.payeeDefaults || {},
       tags: Array.isArray(data.tags) ? data.tags : [],
+      usedPaymentModes: Array.isArray(data.usedPaymentModes) ? data.usedPaymentModes : [],
     };
   },
 

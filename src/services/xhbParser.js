@@ -1,3 +1,5 @@
+import { isValidPaymentMode } from '../data/paymentModes';
+
 export const xhbParser = {
   parse: (xmlString) => {
     const parser = new DOMParser();
@@ -44,6 +46,18 @@ export const xhbParser = {
     }
     const resolvedCategories = Array.from(resolvedCategorySet).sort((a, b) => a.localeCompare(b));
 
+    // Track payment mode usage frequency across <ope>, <pay>, <asg>, <fav>
+    const modeCounts = new Map();
+    const recordPaymode = (rawVal, weight = 1) => {
+      if (rawVal === null || rawVal === '') return 0;
+      const parsed = Number.parseInt(rawVal, 10);
+      if (isValidPaymentMode(parsed) && parsed > 0) {
+        modeCounts.set(parsed, (modeCounts.get(parsed) || 0) + weight);
+        return parsed;
+      }
+      return 0;
+    };
+
     // Extract Payees & default category/paymode metadata
     const payNodes = xmlDoc.getElementsByTagName('pay');
     const payeeSet = new Set();
@@ -55,10 +69,8 @@ export const xhbParser = {
       payeeSet.add(rawName);
 
       const catKey = payNodes[i].getAttribute('category');
-      const rawPaymode = payNodes[i].getAttribute('paymode');
       const resolvedCat = catKey && catPathByKey.has(catKey) ? catPathByKey.get(catKey) : '';
-      const parsedMode = rawPaymode !== null && rawPaymode !== '' ? Number.parseInt(rawPaymode, 10) : NaN;
-      const mode = Number.isInteger(parsedMode) && parsedMode >= 0 && parsedMode <= 11 ? parsedMode : 0;
+      const mode = recordPaymode(payNodes[i].getAttribute('paymode'), 2);
 
       if (resolvedCat || mode > 0) {
         payeeDefaults[rawName.toLowerCase()] = {
@@ -68,6 +80,19 @@ export const xhbParser = {
       }
     }
     const payees = Array.from(payeeSet).sort((a, b) => a.localeCompare(b));
+
+    // Scan transactions (<ope>), assignments (<asg>), and scheduled (<fav>) for used payment modes
+    for (const tagName of ['ope', 'asg', 'fav']) {
+      const nodes = xmlDoc.getElementsByTagName(tagName);
+      for (let i = 0; i < nodes.length; i++) {
+        recordPaymode(nodes[i].getAttribute('paymode'), 1);
+      }
+    }
+
+    const usedPaymentModes = Array.from(modeCounts.entries())
+      .filter(([mode]) => mode !== 5) // Exclude Internal Transfer (unsupported in CSV import)
+      .sort((a, b) => (b[1] !== a[1] ? b[1] - a[1] : a[0] - b[0]))
+      .map(([mode]) => mode);
 
     // Extract Tags
     const tagNodes = xmlDoc.getElementsByTagName('tag');
@@ -83,6 +108,7 @@ export const xhbParser = {
       payees,
       payeeDefaults,
       tags,
+      usedPaymentModes,
     };
   },
 };
