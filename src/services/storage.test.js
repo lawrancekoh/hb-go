@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { describe, it, expect, beforeEach } from 'vitest';
-import { storageService, resetDbForTests } from './storage.js';
+import { storageService, resetDbForTests, formatBytes } from './storage.js';
 import { DEFAULT_CATEGORIES } from '../data/defaults.js';
 
 describe('storageService (IndexedDB v2)', () => {
@@ -111,6 +111,74 @@ describe('storageService (IndexedDB v2)', () => {
     });
     const cache = await storageService.getCache();
     expect(cache.usedPaymentModes).toEqual([12, 1]);
+  });
+
+  it('formats byte sizes cleanly', () => {
+    expect(formatBytes(0)).toBe('0 B');
+    expect(formatBytes(-10)).toBe('0 B');
+    expect(formatBytes(512)).toBe('512 B');
+    expect(formatBytes(2048)).toBe('2.0 KB');
+    expect(formatBytes(5 * 1024 * 1024)).toBe('5.0 MB');
+    expect(formatBytes(2.5 * 1024 * 1024 * 1024)).toBe('2.50 GB');
+  });
+
+  it('computes storage breakdown and purges only exported receipt images', async () => {
+    const exportedTx = await storageService.saveTransaction({
+      date: '2026-05-01',
+      payee: 'Cafe Exported',
+      amount: '-7.50',
+      category: 'Food:Dining',
+      mode: 12,
+      exported: true,
+      hasImage: true,
+      thumbnail: 'data:image/jpeg;base64,expthumb',
+    });
+    await storageService.saveTransactionImage(exportedTx.id, 'data:image/jpeg;base64,exportfullimage12345');
+
+    const pendingTx = await storageService.saveTransaction({
+      date: '2026-05-02',
+      payee: 'Cafe Pending',
+      amount: '-4.20',
+      category: 'Food:Dining',
+      mode: 3,
+      exported: false,
+      hasImage: true,
+      thumbnail: 'data:image/jpeg;base64,penthumb',
+    });
+    await storageService.saveTransactionImage(pendingTx.id, 'data:image/jpeg;base64,pendingfullimage12345');
+
+    const before = await storageService.getStorageBreakdown();
+    expect(before.transactionCount).toBe(2);
+    expect(before.imageCount).toBe(2);
+    expect(before.exportedImageCount).toBe(1);
+    expect(before.appDataBytes).toBeGreaterThan(0);
+    expect(before.imagesBytes).toBeGreaterThan(0);
+    expect(before.totalMeasuredBytes).toBe(
+      before.appDataBytes + before.imagesBytes + before.ocrTotalBytes + before.appShellBytes
+    );
+
+    const purged = await storageService.purgeExportedReceiptImages();
+    expect(purged.count).toBe(1);
+    expect(purged.freedBytes).toBeGreaterThan(0);
+
+    // Exported transaction keeps its text fields, loses image & thumbnail
+    const expAfter = await storageService.getTransaction(exportedTx.id);
+    expect(expAfter.payee).toBe('Cafe Exported');
+    expect(expAfter.amount).toBe('-7.50');
+    expect(expAfter.hasImage).toBe(false);
+    expect(expAfter.thumbnail).toBeNull();
+    expect(await storageService.getTransactionImage(exportedTx.id)).toBeNull();
+
+    // Pending transaction keeps its image intact
+    const penAfter = await storageService.getTransaction(pendingTx.id);
+    expect(penAfter.hasImage).toBe(true);
+    expect(penAfter.thumbnail).toBe('data:image/jpeg;base64,penthumb');
+    expect(await storageService.getTransactionImage(pendingTx.id)).toBe('data:image/jpeg;base64,pendingfullimage12345');
+
+    const after = await storageService.getStorageBreakdown();
+    expect(after.imageCount).toBe(1);
+    expect(after.exportedImageCount).toBe(0);
+    expect(after.imagesBytes).toBeLessThan(before.imagesBytes);
   });
 
   it('clears all stores and resets theme on clearAll', async () => {

@@ -1,6 +1,6 @@
 # HB Go
 
-![Current Version: v1.2.0](https://img.shields.io/badge/Current_Version-v1.2.0-blue)
+![Current Version: v1.2.1](https://img.shields.io/badge/Current_Version-v1.2.1-blue)
 [![Live App](https://img.shields.io/badge/Live_PWA-GitHub_Pages-emerald)](https://lawrancekoh.github.io/hb-go/)
 
 The Intelligent, Offline-First Companion for **HomeBank**.
@@ -17,6 +17,7 @@ The Intelligent, Offline-First Companion for **HomeBank**.
 *   **Share-to-HB Go & Smart Cropping:** Share PDFs or screenshots straight from Photos/Email/WhatsApp into the installed PWA, with zoom/rotation cropping and **Object Mode** for non-receipt items.
 *   **Fast Mobile Capture UX:** Explicit **Take Photo** vs. **Upload File** actions, searchable Category & Payee comboboxes, local **Payee Memory** auto-fill, **Save & Add Another** batching, and configurable currency symbol.
 *   **Safe Inbox Management:** Search and filter by status (`All`, `Pending`, `Needs AI Scan`, `Exported`), track exported transactions instead of wiping immediately, and clear safely with one-tap **Undo** toasts.
+*   **Storage & Cache Controls:** Settings displays a segmented storage breakdown (transactions, receipt images, offline OCR models + WASM runtime, PWA shell, and browser quota) with **Purge Exported Images**, **Clear OCR & Runtime Cache**, and **Persistent Storage** protection.
 *   **Tabbed Help & Pro Tips:** Smart-defaulting Help page with a live Setup Checklist, scannable Pro Tips, BYOK AI Setup guide, and collapsible HomeBank Troubleshooting FAQ.
 
 ## Usage Guide

@@ -1,6 +1,6 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { storageService, DEFAULT_SETTINGS } from '../services/storage';
+import { storageService, DEFAULT_SETTINGS, formatBytes } from '../services/storage';
 import { xhbParser } from '../services/xhbParser';
 import { llmService } from '../services/llm';
 import { ocrService } from '../services/ocr';
@@ -25,6 +25,10 @@ import {
   ChevronUp,
   ChevronDown,
   RotateCcw,
+  HardDrive,
+  RefreshCw,
+  ShieldCheck,
+  ImageOff,
 } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
@@ -62,30 +66,49 @@ function Settings() {
   const [importStatus, setImportStatus] = useState({ type: '', message: '' });
   const [aiConfig, setAiConfig] = useState({ ...DEFAULT_AI_CONFIG });
   const [aiStatus, setAiStatus] = useState({ type: '', message: '' });
-  const [showClearModal, setShowClearModal] = useState(false);
+  const [confirmAction, setConfirmAction] = useState(null);
   const [ocrCacheStatus, setOcrCacheStatus] = useState({ cached: false, sizeBytes: 0 });
   const [ocrDownloadState, setOcrDownloadState] = useState({ active: false, status: '', progress: 0 });
   const [showModeManager, setShowModeManager] = useState(false);
+  const [storageStats, setStorageStats] = useState(null);
+  const [isRefreshingStorage, setIsRefreshingStorage] = useState(false);
 
   const aiSectionRef = useRef(null);
   const ocrSectionRef = useRef(null);
   const importSectionRef = useRef(null);
   const defaultsSectionRef = useRef(null);
+  const storageSectionRef = useRef(null);
+
+  const refreshStorageStats = useCallback(async () => {
+    setIsRefreshingStorage(true);
+    try {
+      const [breakdown, cacheStatus] = await Promise.all([
+        storageService.getStorageBreakdown(),
+        ocrService.getPaddleModelCacheStatus().catch(() => ({ cached: false, sizeBytes: 0 })),
+      ]);
+      setStorageStats(breakdown);
+      setOcrCacheStatus(cacheStatus);
+    } finally {
+      setIsRefreshingStorage(false);
+    }
+  }, []);
 
   useEffect(() => {
     const loadSettings = async () => {
       await storageService.migrateFromLegacy();
-      const [storedSettings, storedCache, storedSync, cacheStatus] = await Promise.all([
+      const [storedSettings, storedCache, storedSync, cacheStatus, breakdown] = await Promise.all([
         storageService.getSettings(),
         storageService.getCache(),
         storageService.getSyncMeta(),
         ocrService.getPaddleModelCacheStatus().catch(() => ({ cached: false, sizeBytes: 0 })),
+        storageService.getStorageBreakdown().catch(() => null),
       ]);
 
       setSettings(storedSettings);
       setCache(storedCache);
       setSyncMeta(storedSync);
       setOcrCacheStatus(cacheStatus);
+      setStorageStats(breakdown);
 
       if (storedSettings.aiConfig) {
         setAiConfig({ ...DEFAULT_AI_CONFIG, ...storedSettings.aiConfig });
@@ -101,6 +124,7 @@ function Settings() {
       ocr: ocrSectionRef,
       import: importSectionRef,
       defaults: defaultsSectionRef,
+      storage: storageSectionRef,
     };
     const targetRef = refMap[sectionParam];
     if (targetRef?.current) {
@@ -132,6 +156,7 @@ function Settings() {
         const msg = `Loaded ${parsedData.categories.length} categories, ${parsedData.payees.length} payees (${defaultCount} with defaults), ${parsedData.tags.length} tags${modeCount > 0 ? `, and ${modeCount} payment modes` : ''}.`;
         setImportStatus({ type: 'success', message: msg });
         showToast({ message: 'HomeBank file imported!', type: 'success' });
+        refreshStorageStats();
       } catch (error) {
         console.error(error);
         setImportStatus({
@@ -144,7 +169,7 @@ function Settings() {
   };
 
   const handleClearDataConfirmed = async () => {
-    setShowClearModal(false);
+    setConfirmAction(null);
     await storageService.clearAll();
     const freshCache = await storageService.getCache();
     setSettings({ ...DEFAULT_SETTINGS });
@@ -153,7 +178,69 @@ function Settings() {
     setAiConfig({ ...DEFAULT_AI_CONFIG });
     setImportStatus({ type: '', message: '' });
     setAiStatus({ type: '', message: '' });
+    await refreshStorageStats();
     showToast({ message: 'All local data cleared.', type: 'info' });
+  };
+
+  const handleOpenClearAllModal = () => {
+    setConfirmAction({
+      title: 'Clear all local data?',
+      description:
+        'This will permanently delete all transactions, receipt images, settings, AI keys, payee memory, and imported HomeBank data from this device.',
+      confirmLabel: 'Clear All Data',
+      variant: 'destructive',
+      onConfirm: handleClearDataConfirmed,
+    });
+  };
+
+  const handleOpenPurgeImagesModal = () => {
+    if (!storageStats?.exportedImageCount) return;
+    setConfirmAction({
+      title: 'Purge exported receipt images?',
+      description: `Delete saved photos and thumbnails from ${storageStats.exportedImageCount} already-exported transaction${storageStats.exportedImageCount === 1 ? '' : 's'}? All transaction text fields will be kept.`,
+      confirmLabel: 'Purge Images',
+      variant: 'destructive',
+      onConfirm: async () => {
+        setConfirmAction(null);
+        const { count, freedBytes } = await storageService.purgeExportedReceiptImages();
+        await refreshStorageStats();
+        showToast({
+          message: `Purged ${count} exported image${count === 1 ? '' : 's'} (${formatBytes(freedBytes)} freed).`,
+          type: 'success',
+        });
+      },
+    });
+  };
+
+  const handleOpenClearOcrRuntimeModal = () => {
+    if (!storageStats?.ocrTotalBytes) return;
+    setConfirmAction({
+      title: 'Clear OCR & runtime cache?',
+      description: `Remove ${formatBytes(storageStats.ocrTotalBytes)} of cached PaddleOCR models and ONNX WASM runtime files? They will re-download on demand if you use Local OCR again.`,
+      confirmLabel: 'Clear Cache',
+      variant: 'destructive',
+      onConfirm: async () => {
+        setConfirmAction(null);
+        await ocrService.clearPaddleModelCache({ includeRuntime: true });
+        await refreshStorageStats();
+        showToast({ message: 'OCR models and runtime cache cleared.', type: 'info' });
+      },
+    });
+  };
+
+  const handleEnablePersistentStorage = async () => {
+    const result = await storageService.requestPersistentStorage();
+    await refreshStorageStats();
+    if (result.persisted) {
+      showToast({ message: 'Persistent storage protection enabled!', type: 'success' });
+    } else if (!result.supported) {
+      showToast({ message: 'Persistent storage is not supported by this browser.', type: 'info' });
+    } else {
+      showToast({
+        message: 'Browser did not grant persistent storage (try installing as a PWA first).',
+        type: 'info',
+      });
+    }
   };
 
   const updateSetting = async (name, value) => {
@@ -227,6 +314,7 @@ function Settings() {
         setOcrDownloadState({ active: true, status: m.status, progress: m.progress || 0 });
       });
       setOcrCacheStatus(status);
+      await refreshStorageStats();
       showToast({ message: 'PaddleOCR models cached for offline use!', type: 'success' });
     } catch (err) {
       console.error(err);
@@ -237,9 +325,9 @@ function Settings() {
   };
 
   const handleClearOcrCache = async () => {
-    await ocrService.clearPaddleModelCache();
-    setOcrCacheStatus({ cached: false, sizeBytes: 0 });
-    showToast({ message: 'Offline OCR model cache cleared.', type: 'info' });
+    await ocrService.clearPaddleModelCache({ includeRuntime: true });
+    await refreshStorageStats();
+    showToast({ message: 'Offline OCR model and runtime cache cleared.', type: 'info' });
   };
 
   const visibleModes = resolveVisiblePaymentModes({
@@ -293,13 +381,13 @@ function Settings() {
   return (
     <div className="flex flex-col gap-6 max-w-2xl mx-auto pb-20">
       <ConfirmModal
-        isOpen={showClearModal}
-        title="Clear all local data?"
-        description="This will permanently delete all transactions, receipt images, settings, AI keys, payee memory, and imported HomeBank data from this device."
-        confirmLabel="Clear All Data"
-        variant="destructive"
-        onConfirm={handleClearDataConfirmed}
-        onCancel={() => setShowClearModal(false)}
+        isOpen={Boolean(confirmAction)}
+        title={confirmAction?.title}
+        description={confirmAction?.description}
+        confirmLabel={confirmAction?.confirmLabel}
+        variant={confirmAction?.variant}
+        onConfirm={confirmAction?.onConfirm}
+        onCancel={() => setConfirmAction(null)}
       />
 
       <div className="flex items-center gap-2 mb-2">
@@ -846,6 +934,213 @@ function Settings() {
         </Card>
       </div>
 
+      {/* Storage & Cache Section */}
+      <div
+        ref={storageSectionRef}
+        className={cn(
+          'rounded-lg scroll-mt-20 transition-shadow',
+          sectionParam === 'storage' && 'ring-2 ring-emerald-500 ring-offset-2 dark:ring-offset-slate-900'
+        )}
+      >
+        <Card>
+          <CardHeader className="pb-3">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <CardTitle className="flex items-center gap-2 dark:text-slate-100">
+                  <HardDrive className="h-5 w-5 text-brand-600 dark:text-brand-400" />
+                  Storage & Cache
+                </CardTitle>
+                <CardDescription className="mt-1.5 dark:text-slate-400">
+                  Local space used by transactions, receipt photos, and offline caches.
+                </CardDescription>
+              </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={refreshStorageStats}
+                disabled={isRefreshingStorage}
+                aria-label="Refresh storage stats"
+                title="Refresh"
+              >
+                <RefreshCw className={cn('h-4 w-4', isRefreshingStorage && 'animate-spin')} />
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {(() => {
+              const total = storageStats?.totalMeasuredBytes || 0;
+              const segPct = (val) => (total > 0 ? Math.max(0, (val / total) * 100) : 0);
+              const buckets = [
+                {
+                  label: 'Transactions & App Data',
+                  sub: `${storageStats?.transactionCount ?? 0} transaction${(storageStats?.transactionCount ?? 0) === 1 ? '' : 's'}`,
+                  bytes: storageStats?.appDataBytes || 0,
+                  color: 'bg-emerald-500',
+                  dot: 'bg-emerald-500',
+                },
+                {
+                  label: 'Receipt Images',
+                  sub: `${storageStats?.imageCount ?? 0} photo${(storageStats?.imageCount ?? 0) === 1 ? '' : 's'}${
+                    (storageStats?.exportedImageCount ?? 0) > 0
+                      ? ` (${storageStats.exportedImageCount} exported)`
+                      : ''
+                  }`,
+                  bytes: storageStats?.imagesBytes || 0,
+                  color: 'bg-blue-500',
+                  dot: 'bg-blue-500',
+                },
+                {
+                  label: 'Offline OCR & Runtime Cache',
+                  sub: `Models ${formatBytes(storageStats?.ocrModelsBytes || 0)} • Runtime ${formatBytes(
+                    storageStats?.ocrRuntimeBytes || 0
+                  )}`,
+                  bytes: storageStats?.ocrTotalBytes || 0,
+                  color: 'bg-amber-500',
+                  dot: 'bg-amber-500',
+                },
+                {
+                  label: 'App Shell Cache',
+                  sub: 'PWA offline files',
+                  bytes: storageStats?.appShellBytes || 0,
+                  color: 'bg-slate-400 dark:bg-slate-500',
+                  dot: 'bg-slate-400 dark:bg-slate-500',
+                },
+              ];
+
+              return (
+                <>
+                  <div className="space-y-2">
+                    <div className="flex items-baseline justify-between gap-2 flex-wrap">
+                      <span className="text-2xl font-bold text-slate-900 dark:text-slate-100">
+                        {formatBytes(total)}
+                      </span>
+                      {storageStats?.browserQuota > 0 && (
+                        <span className="text-xs text-slate-500 dark:text-slate-400">
+                          {formatBytes(storageStats.browserUsage ?? total)} of{' '}
+                          {formatBytes(storageStats.browserQuota)} browser quota
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="h-2.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden flex">
+                      {buckets.map(
+                        (b) =>
+                          b.bytes > 0 && (
+                            <div
+                              key={b.label}
+                              className={cn('h-full transition-all duration-300', b.color)}
+                              style={{ width: `${Math.max(segPct(b.bytes), 2)}%` }}
+                              title={`${b.label}: ${formatBytes(b.bytes)}`}
+                            />
+                          )
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    {buckets.map((b) => (
+                      <div
+                        key={b.label}
+                        className="flex items-center justify-between gap-3 text-sm py-1.5 border-b border-slate-100 dark:border-slate-800 last:border-b-0"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className={cn('h-2.5 w-2.5 rounded-full shrink-0', b.dot)} />
+                          <div className="min-w-0">
+                            <p className="text-slate-800 dark:text-slate-200 font-medium truncate">
+                              {b.label}
+                            </p>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                              {b.sub}
+                            </p>
+                          </div>
+                        </div>
+                        <span className="font-mono text-xs font-semibold text-slate-700 dark:text-slate-300 shrink-0">
+                          {formatBytes(b.bytes)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              );
+            })()}
+
+            {/* Persistent Storage Status */}
+            <div className="flex items-center justify-between gap-3 flex-wrap p-3 rounded-lg bg-slate-50 border border-slate-100 dark:bg-slate-900/60 dark:border-slate-800">
+              <div className="flex items-center gap-2 min-w-0">
+                <ShieldCheck
+                  className={cn(
+                    'h-4 w-4 shrink-0',
+                    storageStats?.persisted
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-amber-500'
+                  )}
+                />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                      Persistent Storage
+                    </span>
+                    <span
+                      className={cn(
+                        'text-[10px] font-semibold px-1.5 py-0.5 rounded-full',
+                        storageStats?.persisted
+                          ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
+                          : 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'
+                      )}
+                    >
+                      {storageStats?.persisted
+                        ? 'Protected'
+                        : storageStats?.persisted === false
+                          ? 'Not Protected'
+                          : 'Unavailable'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    {storageStats?.persisted
+                      ? 'Browser will avoid auto-evicting offline data when disk space is low.'
+                      : 'Helps prevent mobile browsers from clearing offline data when storage is low.'}
+                  </p>
+                </div>
+              </div>
+              {storageStats?.persistSupported && !storageStats?.persisted && (
+                <Button size="sm" variant="outline" onClick={handleEnablePersistentStorage}>
+                  Enable Protection
+                </Button>
+              )}
+            </div>
+
+            {/* Targeted Cleanup Actions */}
+            <div className="flex flex-col sm:flex-row gap-2 pt-1">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!storageStats?.exportedImageCount}
+                onClick={handleOpenPurgeImagesModal}
+                className="flex-1 gap-1.5"
+              >
+                <ImageOff className="h-3.5 w-3.5" />
+                Purge Exported Images
+                {(storageStats?.exportedImageCount ?? 0) > 0 && (
+                  <span className="text-xs text-slate-500">
+                    ({storageStats.exportedImageCount})
+                  </span>
+                )}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!storageStats?.ocrTotalBytes}
+                onClick={handleOpenClearOcrRuntimeModal}
+                className="flex-1 gap-1.5"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Clear OCR & Runtime Cache
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
       {/* Danger Zone */}
       <Card className="border-red-100 dark:border-red-900/50">
         <CardHeader>
@@ -858,7 +1153,7 @@ function Settings() {
           <p className="text-sm text-slate-600 dark:text-slate-400 mb-4">
             Permanently delete all local transactions, receipt images, settings, payee memory, and cached data.
           </p>
-          <Button variant="destructive" onClick={() => setShowClearModal(true)} className="w-full sm:w-auto">
+          <Button variant="destructive" onClick={handleOpenClearAllModal} className="w-full sm:w-auto">
             Clear All Data
           </Button>
         </CardContent>

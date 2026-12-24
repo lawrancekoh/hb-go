@@ -203,12 +203,12 @@ export const ocrService = {
 
   getPaddleModelCacheStatus: () => getCachedModelStatus(),
 
-  clearPaddleModelCache: async () => {
+  clearPaddleModelCache: async (options = { includeRuntime: true }) => {
     if (paddleOcrPromise) {
       const paddle = await paddleOcrPromise;
       await paddle.destroyPaddleService();
     }
-    await clearPaddleModelCacheStorage();
+    await clearPaddleModelCacheStorage(options);
   },
 
   parseText,

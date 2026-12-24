@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-24
+
+### 🚀 Features
+*   **Storage & Cache Breakdown (Settings):** Added a compact resource usage card with a segmented bar showing exact sizes for **Transactions & App Data**, **Receipt Images** (with exported photo count), **Offline OCR & Runtime Cache** (models + ONNX WASM runtime), **App Shell Cache**, and browser quota estimate.
+*   **Targeted Cleanup Actions:** Added **Purge Exported Images** (frees photo storage from already-exported items while preserving text records) and **Clear OCR & Runtime Cache** (clears both PaddleOCR models and the ONNX WASM runtime cache together).
+*   **Persistent Storage Protection:** Displays browser `navigator.storage.persisted()` status with a one-tap **Enable Protection** button to reduce auto-eviction of offline PWA data.
+
 ## [1.2.0] - 2026-12-24
 
 ### 🚀 Features

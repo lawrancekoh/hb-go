@@ -1,6 +1,7 @@
 const MODEL_BASE_URL = 'https://huggingface.co/snowfluke/ppu-paddle-ocr-models/resolve/main';
 
 export const OCR_MODEL_CACHE_NAME = 'hb-go-ocr-models-v1';
+export const ORT_RUNTIME_CACHE_NAME = 'hb-go-ort-runtime-v1';
 
 export const PADDLE_MODEL_ENTRIES = [
   {
@@ -163,8 +164,11 @@ export const preloadPaddleModels = async (onProgress) => {
   return getPaddleModelCacheStatus();
 };
 
-export const clearPaddleModelCacheStorage = async () => {
+export const clearPaddleModelCacheStorage = async ({ includeRuntime = true } = {}) => {
   if (typeof caches !== 'undefined') {
     await caches.delete(OCR_MODEL_CACHE_NAME);
+    if (includeRuntime) {
+      await caches.delete(ORT_RUNTIME_CACHE_NAME);
+    }
   }
 };
