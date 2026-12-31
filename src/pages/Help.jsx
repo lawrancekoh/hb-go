@@ -548,7 +548,7 @@ function Help() {
               <TipCard
                 icon={CheckCircle2}
                 title="Safe Exported → Clear Exported Flow"
-                description="Sharing or Saving exports only Pending items and marks them Exported instead of wiping them immediately. Only tap Clear Exported after confirming the import in HomeBank."
+                description="Sharing or Saving exports only Pending items and collapses them into compact Exported rows instead of wiping them immediately. Only tap Clear Exported after confirming the import in HomeBank."
               />
               <TipCard
                 icon={Laptop}

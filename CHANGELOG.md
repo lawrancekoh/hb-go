@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-31
+
+### ✨ UX
+*   **Compact Exported Transaction Rows (Inbox):** Exported transactions now render as slim single-line rows (check icon, payee, muted truncated category, amount, and inline delete action) grouped inside flat bordered containers per date across all views, keeping pending cards prominent while preserving one-tap Editor access and Undo-safe deletion.
+
+### 🧹 Maintenance & CI
+*   **Automated GitHub Releases:** Added `.github/workflows/release.yml` to automatically publish GitHub Releases from matching `CHANGELOG.md` sections when `v*` tags are pushed.
+
 ## [1.2.1] - 2026-12-24
 
 ### 🚀 Features

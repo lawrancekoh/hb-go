@@ -24,6 +24,7 @@ import { Input } from '../components/ui/Input';
 import ConfirmModal from '../components/ui/ConfirmModal';
 import { useToast } from '../components/ui/ToastContext';
 import { cn } from '../lib/utils';
+import { groupTransactionsByDate } from '../lib/transactionGroups';
 
 const formatCurrency = (amount, symbol = '$') => {
   const num = Number.parseFloat(amount || 0);
@@ -123,13 +124,10 @@ function Home() {
     return pendingItems.reduce((sum, t) => sum + (Number.parseFloat(t.amount || 0) || 0), 0);
   }, [transactions]);
 
-  const dailySubtotals = useMemo(() => {
-    return filteredTransactions.reduce((acc, t) => {
-      const date = t.date || 'Unknown Date';
-      acc[date] = (acc[date] || 0) + (Number.parseFloat(t.amount || 0) || 0);
-      return acc;
-    }, {});
-  }, [filteredTransactions]);
+  const groupedTransactions = useMemo(
+    () => groupTransactionsByDate(filteredTransactions),
+    [filteredTransactions]
+  );
 
   const snapshotWithImages = async (txList) => {
     return Promise.all(
@@ -478,103 +476,172 @@ function Home() {
             </Button>
           </div>
         ) : (
-          filteredTransactions.map((t, index) => {
-            const showHeader = index === 0 || t.date !== filteredTransactions[index - 1].date;
-            const amountNum = Number.parseFloat(t.amount || 0) || 0;
-            const modeNum = Number.parseInt(t.mode, 10) || 0;
-
-            return (
-              <div key={t.id}>
-                {showHeader && (
-                  <div className="flex justify-between items-center mt-5 mb-2 px-1">
-                    <h3 className="text-xs font-bold text-slate-500/80 uppercase tracking-wider dark:text-slate-400/80">
-                      {formatDateHeader(t.date)}
-                    </h3>
-                    <span className="text-xs font-bold text-slate-500/80 dark:text-slate-400/80">
-                      {formatCurrency(dailySubtotals[t.date || 'Unknown Date'] || 0, currencySymbol)}
-                    </span>
-                  </div>
-                )}
-                <div onClick={() => navigate(`/editor/${t.id}`)} className="cursor-pointer group">
-                  <Card
-                    className={cn(
-                      'hover:shadow-md transition-shadow duration-200 border-l-4 border-l-transparent hover:border-l-brand-600 dark:hover:border-l-brand-400',
-                      t.exported && 'opacity-75'
-                    )}
-                  >
-                    <CardContent className="p-4 flex justify-between items-center gap-3">
-                      <div className="flex gap-3 items-center overflow-hidden min-w-0">
-                        <div className="h-10 w-10 rounded-full bg-slate-100 flex items-center justify-center flex-shrink-0 text-slate-500 dark:bg-slate-800 dark:text-slate-400 overflow-hidden">
-                          {t.thumbnail ? (
-                            <img src={t.thumbnail} className="h-full w-full object-cover" alt="Receipt" />
-                          ) : (
-                            <Tag className="h-5 w-5" />
-                          )}
-                        </div>
-
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <h3 className="font-semibold text-slate-900 truncate dark:text-slate-100">
-                              {t.payee || 'Unknown Payee'}
-                            </h3>
-                          </div>
-                          <div className="text-xs text-slate-500 flex flex-wrap items-center gap-1.5 mt-0.5 dark:text-slate-400">
-                            <span>{t.date}</span>
-                            {t.time && <span>• {t.time}</span>}
-                            {t.category && (
-                              <span className="bg-slate-100 px-1.5 py-0.5 rounded text-slate-600 dark:bg-slate-800 dark:text-slate-300 truncate max-w-[160px]">
-                                {t.category}
-                              </span>
-                            )}
-                            {modeNum > 0 && (
-                              <span className="inline-flex items-center gap-0.5 bg-slate-100 px-1.5 py-0.5 rounded text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                                <CreditCard className="h-3 w-3" />
-                                {getPaymentModeLabel(modeNum)}
-                              </span>
-                            )}
-                            {t.needsAiScan && (
-                              <span className="inline-flex items-center gap-0.5 bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded font-medium dark:bg-amber-900/40 dark:text-amber-300">
-                                <Clock className="h-3 w-3" />
-                                Needs AI Scan
-                              </span>
-                            )}
-                            {t.exported && (
-                              <span className="inline-flex items-center gap-0.5 bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-medium dark:bg-emerald-900/40 dark:text-emerald-300">
-                                <CheckCircle2 className="h-3 w-3" />
-                                Exported
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-col items-end gap-1 shrink-0">
-                        <span
-                          className={cn(
-                            'font-bold text-lg font-mono',
-                            amountNum > 0
-                              ? 'text-emerald-600 dark:text-emerald-400'
-                              : 'text-slate-900 dark:text-slate-100'
-                          )}
-                        >
-                          {formatCurrency(amountNum, currencySymbol)}
-                        </span>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8 text-slate-400 hover:text-red-600 hover:bg-red-50 -mr-2 dark:text-slate-500 dark:hover:bg-red-900/20 dark:hover:text-red-400"
-                          onClick={(e) => handleDelete(e, t)}
-                          aria-label={`Delete ${t.payee || 'transaction'}`}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </CardContent>
-                  </Card>
-                </div>
+          groupedTransactions.map((group) => (
+            <div key={group.dateKey} className="flex flex-col gap-2.5">
+              <div className="flex justify-between items-center mt-3 first:mt-1 mb-0.5 px-1">
+                <h3 className="text-xs font-bold text-slate-500/80 uppercase tracking-wider dark:text-slate-400/80">
+                  {formatDateHeader(group.rawDate)}
+                </h3>
+                <span className="text-xs font-bold text-slate-500/80 dark:text-slate-400/80">
+                  {formatCurrency(group.subtotal, currencySymbol)}
+                </span>
               </div>
-            );
-          })
+
+              {group.blocks.map((block) => {
+                if (block.type === 'exported-group') {
+                  return (
+                    <div
+                      key={block.id}
+                      className="rounded-lg border border-slate-200/80 bg-slate-50/70 divide-y divide-slate-200/70 overflow-hidden dark:border-slate-800 dark:bg-slate-900/50 dark:divide-slate-800"
+                    >
+                      {block.transactions.map((t) => {
+                        const amountNum = Number.parseFloat(t.amount || 0) || 0;
+                        return (
+                          <div
+                            key={t.id}
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => navigate(`/editor/${t.id}`)}
+                            onKeyDown={(e) => {
+                              if (
+                                e.target === e.currentTarget &&
+                                (e.key === 'Enter' || e.key === ' ')
+                              ) {
+                                e.preventDefault();
+                                navigate(`/editor/${t.id}`);
+                              }
+                            }}
+                            className="px-3 py-2 flex items-center justify-between gap-2 cursor-pointer hover:bg-slate-100/80 dark:hover:bg-slate-800/60 transition-colors border-l-4 border-l-transparent hover:border-l-emerald-500/70 dark:hover:border-l-emerald-400/70"
+                          >
+                            <div className="flex items-center gap-2 min-w-0 flex-1">
+                              <CheckCircle2
+                                className="h-3.5 w-3.5 text-emerald-600/80 dark:text-emerald-400/80 shrink-0"
+                                aria-label="Exported"
+                              />
+                              <span className="text-sm font-medium text-slate-600 dark:text-slate-300 truncate min-w-0">
+                                {t.payee || 'Unknown Payee'}
+                              </span>
+                              {t.category && (
+                                <span className="text-xs text-slate-400 dark:text-slate-500 truncate max-w-[96px] sm:max-w-[180px] shrink-0">
+                                  · {t.category}
+                                </span>
+                              )}
+                              {t.needsAiScan && (
+                                <Clock
+                                  className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400 shrink-0"
+                                  title="Needs AI Scan"
+                                  aria-label="Needs AI Scan"
+                                />
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-1 shrink-0">
+                              <span
+                                className={cn(
+                                  'text-sm font-semibold font-mono tabular-nums',
+                                  amountNum > 0
+                                    ? 'text-emerald-600/80 dark:text-emerald-400/80'
+                                    : 'text-slate-600 dark:text-slate-300'
+                                )}
+                              >
+                                {formatCurrency(amountNum, currencySymbol)}
+                              </span>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-7 w-7 text-slate-400 hover:text-red-600 hover:bg-red-50 -mr-1.5 dark:text-slate-500 dark:hover:bg-red-900/20 dark:hover:text-red-400"
+                                onClick={(e) => handleDelete(e, t)}
+                                aria-label={`Delete ${t.payee || 'transaction'}`}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                }
+
+                const t = block.transaction;
+                const amountNum = Number.parseFloat(t.amount || 0) || 0;
+                const modeNum = Number.parseInt(t.mode, 10) || 0;
+
+                return (
+                  <div
+                    key={block.id}
+                    onClick={() => navigate(`/editor/${t.id}`)}
+                    className="cursor-pointer group"
+                  >
+                    <Card className="hover:shadow-md transition-shadow duration-200 border-l-4 border-l-transparent hover:border-l-brand-600 dark:hover:border-l-brand-400">
+                      <CardContent className="p-4 flex justify-between items-center gap-3">
+                        <div className="flex gap-3 items-center overflow-hidden min-w-0">
+                          <div className="h-10 w-10 rounded-full bg-slate-100 flex items-center justify-center flex-shrink-0 text-slate-500 dark:bg-slate-800 dark:text-slate-400 overflow-hidden">
+                            {t.thumbnail ? (
+                              <img src={t.thumbnail} className="h-full w-full object-cover" alt="Receipt" />
+                            ) : (
+                              <Tag className="h-5 w-5" />
+                            )}
+                          </div>
+
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <h3 className="font-semibold text-slate-900 truncate dark:text-slate-100">
+                                {t.payee || 'Unknown Payee'}
+                              </h3>
+                            </div>
+                            <div className="text-xs text-slate-500 flex flex-wrap items-center gap-1.5 mt-0.5 dark:text-slate-400">
+                              <span>{t.date}</span>
+                              {t.time && <span>• {t.time}</span>}
+                              {t.category && (
+                                <span className="bg-slate-100 px-1.5 py-0.5 rounded text-slate-600 dark:bg-slate-800 dark:text-slate-300 truncate max-w-[160px]">
+                                  {t.category}
+                                </span>
+                              )}
+                              {modeNum > 0 && (
+                                <span className="inline-flex items-center gap-0.5 bg-slate-100 px-1.5 py-0.5 rounded text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                                  <CreditCard className="h-3 w-3" />
+                                  {getPaymentModeLabel(modeNum)}
+                                </span>
+                              )}
+                              {t.needsAiScan && (
+                                <span className="inline-flex items-center gap-0.5 bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded font-medium dark:bg-amber-900/40 dark:text-amber-300">
+                                  <Clock className="h-3 w-3" />
+                                  Needs AI Scan
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-col items-end gap-1 shrink-0">
+                          <span
+                            className={cn(
+                              'font-bold text-lg font-mono',
+                              amountNum > 0
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-slate-900 dark:text-slate-100'
+                            )}
+                          >
+                            {formatCurrency(amountNum, currencySymbol)}
+                          </span>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-slate-400 hover:text-red-600 hover:bg-red-50 -mr-2 dark:text-slate-500 dark:hover:bg-red-900/20 dark:hover:text-red-400"
+                            onClick={(e) => handleDelete(e, t)}
+                            aria-label={`Delete ${t.payee || 'transaction'}`}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  </div>
+                );
+              })}
+            </div>
+          ))
         )}
       </div>
 
