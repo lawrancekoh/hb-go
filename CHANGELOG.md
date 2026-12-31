@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [1.2.3] - 2026-12-31
+
+### ✨ UX
+*   **Single-Line Summary Actions (Inbox):** Consolidated the Summary Card action row into `[Share] [Save] [Clear ▾]` on one line for mobile and desktop. When exported items exist, **Clear** opens a compact menu with **Clear Exported** and **Clear All** (with counts); otherwise it prompts **Clear All** directly.
+*   **Combined Single-Line Search & Filter Bar (Inbox):** Merged search input and status filtering into one horizontal row (`[Search transactions...] [All N ▾]`) across all screen sizes, hiding **Needs AI Scan** from the dropdown when its count is `0`.
+
+### 🔒 Privacy & Documentation
+*   **Zero `.xhb` Retention Messaging:** Explicitly documented across **Settings → HomeBank Data Import**, **Onboarding Step 2**, **Help (FAQ & Privacy Summary)**, and **README** that imported `.xhb` files are parsed locally in memory and immediately discarded—only categories, payees (with defaults), tags, and used payment modes are cached, never accounts, balances, or transaction history.
+
 ## [1.2.2] - 2026-12-31
 
 ### ✨ UX

@@ -6,7 +6,7 @@ import { Input } from './ui/Input';
 import { Logo } from './Branding';
 import { xhbParser } from '../services/xhbParser';
 import { storageService } from '../services/storage';
-import { Database, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Database, CheckCircle2, AlertCircle, ShieldCheck } from 'lucide-react';
 
 export default function Onboarding({ onComplete }) {
   const [step, setStep] = useState(1);
@@ -93,6 +93,13 @@ export default function Onboarding({ onComplete }) {
                 onChange={handleFileImport}
                 className="cursor-pointer file:text-brand-600 file:font-semibold dark:text-slate-100 dark:file:text-brand-400"
               />
+              <p className="flex items-start gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                <span>
+                  Parsed locally and discarded immediately after import—only categories, payees, tags,
+                  and payment modes are kept. Balances and transactions are never stored.
+                </span>
+              </p>
               {importStatus && (
                 <p
                   className={`text-sm flex items-center gap-2 ${

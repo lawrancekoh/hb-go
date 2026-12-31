@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom';
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { storageService } from '../services/storage';
 import { csvService } from '../services/csv';
 import { getToday } from '../services/dateUtils';
@@ -17,6 +17,8 @@ import {
   Clock,
   CreditCard,
   X,
+  ChevronDown,
+  Check,
 } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { Card, CardContent } from '../components/ui/Card';
@@ -39,9 +41,40 @@ function Home() {
   const [currencySymbol, setCurrencySymbol] = useState('$');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all'); // all | pending | needs_ai | exported
+  const [clearMenuOpen, setClearMenuOpen] = useState(false);
+  const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [confirmState, setConfirmState] = useState(null);
+  const clearMenuRef = useRef(null);
+  const filterMenuRef = useRef(null);
   const navigate = useNavigate();
   const { showToast } = useToast();
+
+  useEffect(() => {
+    if (!clearMenuOpen && !filterMenuOpen) return;
+
+    const handlePointerDown = (event) => {
+      if (clearMenuOpen && clearMenuRef.current && !clearMenuRef.current.contains(event.target)) {
+        setClearMenuOpen(false);
+      }
+      if (filterMenuOpen && filterMenuRef.current && !filterMenuRef.current.contains(event.target)) {
+        setFilterMenuOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setClearMenuOpen(false);
+        setFilterMenuOpen(false);
+      }
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [clearMenuOpen, filterMenuOpen]);
 
   const loadData = useCallback(async () => {
     await storageService.migrateFromLegacy();
@@ -287,12 +320,16 @@ function Home() {
     }).format(date);
   };
 
-  const filterChips = [
-    { id: 'all', label: 'All', count: counts.all },
-    { id: 'pending', label: 'Pending', count: counts.pending },
-    { id: 'needs_ai', label: 'Needs AI Scan', count: counts.needsAi },
-    { id: 'exported', label: 'Exported', count: counts.exported },
+  const filterOptions = [
+    { id: 'all', label: 'All', triggerLabel: 'All', count: counts.all },
+    { id: 'pending', label: 'Pending', triggerLabel: 'Pending', count: counts.pending },
+    ...(counts.needsAi > 0 || statusFilter === 'needs_ai'
+      ? [{ id: 'needs_ai', label: 'Needs AI Scan', triggerLabel: 'Needs AI', count: counts.needsAi }]
+      : []),
+    { id: 'exported', label: 'Exported', triggerLabel: 'Exported', count: counts.exported },
   ];
+  const activeFilter = filterOptions.find((opt) => opt.id === statusFilter) || filterOptions[0];
+  const isFiltered = statusFilter !== 'all';
 
   return (
     <div className="flex flex-col gap-5 pb-20 relative min-h-[80vh]">
@@ -308,7 +345,7 @@ function Home() {
 
       {/* Summary Card */}
       <Card className="bg-gradient-to-br from-slate-800 to-slate-900 text-white border-none shadow-lg dark:from-slate-800 dark:to-slate-950">
-        <CardContent className="p-6 flex flex-col gap-5">
+        <CardContent className="p-5 sm:p-6 flex flex-col gap-4 sm:gap-5">
           <div className="flex flex-col sm:flex-row gap-4 justify-between items-start sm:items-center">
             <div className="min-w-0 shrink-0">
               <p className="text-slate-300 text-sm font-medium">Total Pending</p>
@@ -330,13 +367,13 @@ function Home() {
               <Plus className="h-4 w-4" /> New Transaction
             </Button>
           </div>
-          <div className="flex flex-wrap gap-2 pt-3 border-t border-white/10">
+          <div className="flex items-center gap-2 pt-3 border-t border-white/10">
             <Button
               variant="secondary"
               size="sm"
               onClick={handleShare}
               disabled={transactions.length === 0}
-              className="gap-2 bg-white/10 hover:bg-white/20 text-white border-0"
+              className="gap-1.5 px-3 bg-white/10 hover:bg-white/20 text-white border-0 shrink-0"
               title={counts.pending > 0 ? 'Share pending CSV' : 'Re-export CSV'}
             >
               <Share2 className="h-4 w-4" /> Share
@@ -346,47 +383,105 @@ function Home() {
               size="sm"
               onClick={handleDownload}
               disabled={transactions.length === 0}
-              className="gap-2 bg-white/10 hover:bg-white/20 text-white border-0"
+              className="gap-1.5 px-3 bg-white/10 hover:bg-white/20 text-white border-0 shrink-0"
               title="Save CSV to device"
             >
               <Download className="h-4 w-4" /> Save
             </Button>
-            {counts.exported > 0 && (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={handleClearExported}
-                className="gap-2 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border-0"
-                title="Clear exported transactions"
-              >
-                <CheckCircle2 className="h-4 w-4" /> Clear Exported
-              </Button>
-            )}
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={handleClearAll}
-              disabled={transactions.length === 0}
-              className="gap-2 bg-white/10 hover:bg-red-500/50 text-white border-0 sm:ml-auto"
-              title="Clear all"
-            >
-              <Trash2 className="h-4 w-4" /> Clear
-            </Button>
+            <div className="relative ml-auto shrink-0" ref={clearMenuRef}>
+              {counts.exported > 0 ? (
+                <>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setFilterMenuOpen(false);
+                      setClearMenuOpen((prev) => !prev);
+                    }}
+                    className="gap-1.5 px-3 bg-white/10 hover:bg-white/20 text-white border-0"
+                    aria-haspopup="menu"
+                    aria-expanded={clearMenuOpen}
+                    title="Clear options"
+                  >
+                    <Trash2 className="h-4 w-4" /> Clear
+                    <ChevronDown
+                      className={cn(
+                        'h-3.5 w-3.5 opacity-80 transition-transform',
+                        clearMenuOpen && 'rotate-180'
+                      )}
+                    />
+                  </Button>
+                  {clearMenuOpen && (
+                    <div
+                      role="menu"
+                      className="absolute right-0 mt-1.5 w-52 rounded-lg border border-slate-200 bg-white py-1 text-slate-800 shadow-xl z-30 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setClearMenuOpen(false);
+                          handleClearExported();
+                        }}
+                        className="w-full px-3 py-2 text-left text-sm flex items-center justify-between gap-2 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                      >
+                        <span className="flex items-center gap-2">
+                          <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                          <span>Clear Exported</span>
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold tabular-nums bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                          {counts.exported}
+                        </span>
+                      </button>
+                      <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setClearMenuOpen(false);
+                          handleClearAll();
+                        }}
+                        className="w-full px-3 py-2 text-left text-sm flex items-center justify-between gap-2 text-red-600 dark:text-red-400 hover:bg-red-50/70 dark:hover:bg-red-950/30 transition-colors"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Trash2 className="h-4 w-4 shrink-0" />
+                          <span>Clear All</span>
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold tabular-nums bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-300">
+                          {counts.all}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={handleClearAll}
+                  disabled={transactions.length === 0}
+                  className="gap-1.5 px-3 bg-white/10 hover:bg-red-500/50 text-white border-0"
+                  title="Clear all"
+                >
+                  <Trash2 className="h-4 w-4" /> Clear
+                </Button>
+              )}
+            </div>
           </div>
         </CardContent>
       </Card>
 
-      {/* Search & Filter Chips */}
+      {/* Search & Filter Bar */}
       {transactions.length > 0 && (
-        <div className="flex flex-col gap-3">
-          <div className="relative">
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1 min-w-0">
             <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <Input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search payee, category, memo, tags..."
-              className="pl-9 pr-9 bg-white dark:bg-slate-950 dark:text-slate-100"
+              placeholder="Search transactions..."
+              className="h-10 pl-9 pr-8 bg-white dark:bg-slate-950 dark:text-slate-100"
               aria-label="Search transactions"
             />
             {searchQuery && (
@@ -401,35 +496,90 @@ function Home() {
             )}
           </div>
 
-          <div className="flex flex-wrap gap-2">
-            {filterChips.map((chip) => {
-              const active = statusFilter === chip.id;
-              return (
-                <button
-                  key={chip.id}
-                  type="button"
-                  onClick={() => setStatusFilter(chip.id)}
-                  className={cn(
-                    'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors border',
-                    active
-                      ? 'bg-slate-900 text-white border-slate-900 dark:bg-emerald-600 dark:border-emerald-600 dark:text-white'
-                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-300 dark:border-slate-700 dark:hover:bg-slate-800'
-                  )}
-                >
-                  <span>{chip.label}</span>
-                  <span
-                    className={cn(
-                      'px-1.5 py-0.5 rounded-full text-[10px]',
-                      active
-                        ? 'bg-white/20 text-white'
-                        : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
-                    )}
-                  >
-                    {chip.count}
-                  </span>
-                </button>
-              );
-            })}
+          <div className="relative shrink-0" ref={filterMenuRef}>
+            <button
+              type="button"
+              onClick={() => {
+                setClearMenuOpen(false);
+                setFilterMenuOpen((prev) => !prev);
+              }}
+              aria-haspopup="listbox"
+              aria-expanded={filterMenuOpen}
+              aria-label="Filter transactions by status"
+              className={cn(
+                'h-10 px-2.5 sm:px-3 rounded-md border text-xs sm:text-sm font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors',
+                isFiltered
+                  ? 'bg-slate-900 text-white border-slate-900 dark:bg-emerald-600 dark:border-emerald-600 dark:text-white'
+                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50 dark:bg-slate-950 dark:text-slate-200 dark:border-slate-800 dark:hover:bg-slate-900'
+              )}
+            >
+              <span>{activeFilter.triggerLabel}</span>
+              <span
+                className={cn(
+                  'px-1.5 py-0.5 rounded-full text-[10px] font-semibold tabular-nums',
+                  isFiltered
+                    ? 'bg-white/20 text-white'
+                    : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                )}
+              >
+                {activeFilter.count}
+              </span>
+              <ChevronDown
+                className={cn(
+                  'h-3.5 w-3.5 transition-transform',
+                  filterMenuOpen && 'rotate-180'
+                )}
+              />
+            </button>
+
+            {filterMenuOpen && (
+              <div
+                role="listbox"
+                aria-label="Transaction status filter"
+                className="absolute right-0 mt-1.5 w-48 rounded-lg border border-slate-200 bg-white py-1 shadow-xl z-30 dark:border-slate-700 dark:bg-slate-900"
+              >
+                {filterOptions.map((opt) => {
+                  const active = statusFilter === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="option"
+                      aria-selected={active}
+                      onClick={() => {
+                        setStatusFilter(opt.id);
+                        setFilterMenuOpen(false);
+                      }}
+                      className={cn(
+                        'w-full px-3 py-2 text-left text-sm flex items-center justify-between gap-2 transition-colors',
+                        active
+                          ? 'bg-slate-100 text-slate-900 font-medium dark:bg-slate-800 dark:text-white'
+                          : 'text-slate-700 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-800/60'
+                      )}
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        {active ? (
+                          <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        ) : (
+                          <span className="w-3.5 shrink-0" />
+                        )}
+                        <span className="truncate">{opt.label}</span>
+                      </span>
+                      <span
+                        className={cn(
+                          'px-1.5 py-0.5 rounded-full text-[10px] font-semibold tabular-nums shrink-0',
+                          active
+                            ? 'bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-slate-100'
+                            : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                        )}
+                      >
+                        {opt.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}

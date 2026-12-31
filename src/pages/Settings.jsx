@@ -657,6 +657,14 @@ function Settings() {
                   {importStatus.message}
                 </p>
               )}
+              <div className="flex items-start gap-2 rounded-md bg-emerald-50/60 border border-emerald-100 p-2.5 text-xs text-slate-600 dark:bg-emerald-950/20 dark:border-emerald-900/50 dark:text-slate-300">
+                <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                <p>
+                  Your <code>.xhb</code> file is parsed locally in memory and immediately discarded—only
+                  categories, payees (with defaults), tags, and used payment modes are cached. Your
+                  accounts, balances, and transaction history are never stored or uploaded.
+                </p>
+              </div>
             </div>
 
             <div className="grid grid-cols-3 gap-4 bg-slate-50 p-4 rounded-lg border border-slate-100 dark:bg-slate-800 dark:border-slate-700">

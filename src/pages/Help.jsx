@@ -298,6 +298,11 @@ function Help() {
             <em>category names and tag names</em> are sent directly from your device to your chosen AI provider
             (Google Gemini, OpenAI, or your custom endpoint). Your <strong>Payee list is never sent</strong> to AI.
           </p>
+          <p>
+            <strong>Imported <code>.xhb</code> files are purged immediately:</strong> Your HomeBank file is parsed
+            in memory on your device and discarded right after import. Only category names, payee names/defaults,
+            tags, and used payment mode IDs are cached—never your accounts, balances, or transaction history.
+          </p>
         </>
       ),
     },
@@ -421,7 +426,7 @@ function Help() {
                 <div>
                   <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Share or Save CSV</h4>
                   <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                    Tap <strong>Share</strong> (to Drive/OneDrive) or <strong>Save</strong> on the Inbox. Exported items are safely marked <strong>Exported</strong> until you tap <strong>Clear Exported</strong>.
+                    Tap <strong>Share</strong> (to Drive/OneDrive) or <strong>Save</strong> on the Inbox. Exported items are safely marked <strong>Exported</strong> until you tap <strong>Clear → Clear Exported</strong>.
                   </p>
                 </div>
               </div>
@@ -548,7 +553,7 @@ function Help() {
               <TipCard
                 icon={CheckCircle2}
                 title="Safe Exported → Clear Exported Flow"
-                description="Sharing or Saving exports only Pending items and collapses them into compact Exported rows instead of wiping them immediately. Only tap Clear Exported after confirming the import in HomeBank."
+                description="Sharing or Saving exports only Pending items and collapses them into compact Exported rows instead of wiping them immediately. Only tap Clear → Clear Exported after confirming the import in HomeBank."
               />
               <TipCard
                 icon={Laptop}
@@ -727,6 +732,11 @@ function Help() {
               <p>
                 If you enable optional BYOK AI scanning, requests go straight from your device to your chosen provider.
                 Only compressed receipt images and your category/tag names are transmitted.
+              </p>
+              <p>
+                Imported <code>.xhb</code> files are parsed in memory and immediately discarded after extracting
+                categories, payees (with defaults), tags, and used payment modes—your accounts, balances, and
+                past transactions are never saved.
               </p>
             </CardContent>
           </Card>
