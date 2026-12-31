@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { describe, it, expect, beforeEach } from 'vitest';
-import { storageService, resetDbForTests, formatBytes } from './storage.js';
+import { storageService, resetDbForTests, formatBytes, measureResponseBytes } from './storage.js';
 import { DEFAULT_CATEGORIES } from '../data/defaults.js';
 
 describe('storageService (IndexedDB v2)', () => {
@@ -179,6 +179,27 @@ describe('storageService (IndexedDB v2)', () => {
     expect(after.imageCount).toBe(1);
     expect(after.exportedImageCount).toBe(0);
     expect(after.imagesBytes).toBeLessThan(before.imagesBytes);
+  });
+
+  it('measures decoded response bytes over stale compressed content-length headers', async () => {
+    const decodedBody = 'x'.repeat(2048);
+    const compressedHeaderRes = new Response(decodedBody, {
+      headers: { 'content-length': '512' },
+    });
+    expect(await measureResponseBytes(compressedHeaderRes)).toBe(2048);
+
+    const opaqueFallbackRes = {
+      headers: new Headers({ 'content-length': '4096' }),
+      clone() {
+        return {
+          blob: async () => new Blob([]),
+          arrayBuffer: async () => {
+            throw new Error('opaque response');
+          },
+        };
+      },
+    };
+    expect(await measureResponseBytes(opaqueFallbackRes)).toBe(4096);
   });
 
   it('clears all stores and resets theme on clearAll', async () => {

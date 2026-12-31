@@ -2,36 +2,30 @@
 
 ## [Unreleased]
 
-## [1.2.3] - 2026-12-31
+## [1.2.4] - 2026-12-31
 
 ### ✨ UX
-*   **Single-Line Summary Actions (Inbox):** Consolidated the Summary Card action row into `[Share] [Save] [Clear ▾]` on one line for mobile and desktop. When exported items exist, **Clear** opens a compact menu with **Clear Exported** and **Clear All** (with counts); otherwise it prompts **Clear All** directly.
-*   **Combined Single-Line Search & Filter Bar (Inbox):** Merged search input and status filtering into one horizontal row (`[Search transactions...] [All N ▾]`) across all screen sizes, hiding **Needs AI Scan** from the dropdown when its count is `0`.
+*   **Streamlined Inbox Layout:** Consolidated summary actions into a single-line `[Share] [Save] [Clear ▾]` row (`Clear Exported` / `Clear All` menu), merged search and status filter into one row (hiding empty `Needs AI Scan`), and collapsed exported transactions into slim per-date grouped rows with Undo-safe deletion.
+*   **Clearer Storage & Cache Card (Settings):** Replaced conflicting dual MB numbers with HB Go's accurate total, a color-coded `% of quota` badge, a labeled `Breakdown of HB Go storage` bar with per-row `%` shares, and a conditional domain-overhead note.
+
+### 🐛 Bug Fixes
+*   **Accurate Cache Size Measurement:** Measure decoded/stored response body sizes (`blob.size`) instead of compressed `Content-Length` headers so cached ONNX WASM (~29.5 MB) and PWA shell sizes match actual disk usage.
 
 ### 🔒 Privacy & Documentation
-*   **Zero `.xhb` Retention Messaging:** Explicitly documented across **Settings → HomeBank Data Import**, **Onboarding Step 2**, **Help (FAQ & Privacy Summary)**, and **README** that imported `.xhb` files are parsed locally in memory and immediately discarded—only categories, payees (with defaults), tags, and used payment modes are cached, never accounts, balances, or transaction history.
-
-## [1.2.2] - 2026-12-31
-
-### ✨ UX
-*   **Compact Exported Transaction Rows (Inbox):** Exported transactions now render as slim single-line rows (check icon, payee, muted truncated category, amount, and inline delete action) grouped inside flat bordered containers per date across all views, keeping pending cards prominent while preserving one-tap Editor access and Undo-safe deletion.
+*   **Zero `.xhb` Retention Messaging:** Documented across Settings, Onboarding, Help (FAQ & Privacy Summary), and README that `.xhb` files are parsed locally in memory and immediately discarded after extracting metadata (never storing accounts, balances, or transaction history).
 
 ### 🧹 Maintenance & CI
-*   **Automated GitHub Releases:** Added `.github/workflows/release.yml` to automatically publish GitHub Releases from matching `CHANGELOG.md` sections when `v*` tags are pushed.
+*   **Automated GitHub Releases:** Added `.github/workflows/release.yml` to publish GitHub Releases from matching `CHANGELOG.md` sections on `v*` tags.
 
 ## [1.2.1] - 2026-12-24
 
 ### 🚀 Features
-*   **Storage & Cache Breakdown (Settings):** Added a compact resource usage card with a segmented bar showing exact sizes for **Transactions & App Data**, **Receipt Images** (with exported photo count), **Offline OCR & Runtime Cache** (models + ONNX WASM runtime), **App Shell Cache**, and browser quota estimate.
-*   **Targeted Cleanup Actions:** Added **Purge Exported Images** (frees photo storage from already-exported items while preserving text records) and **Clear OCR & Runtime Cache** (clears both PaddleOCR models and the ONNX WASM runtime cache together).
-*   **Persistent Storage Protection:** Displays browser `navigator.storage.persisted()` status with a one-tap **Enable Protection** button to reduce auto-eviction of offline PWA data.
-
-## [1.2.0] - 2026-12-24
-
-### 🚀 Features
-*   **HomeBank 5.8+ Payment Modes (`Mobile Phone`):** Added `12 = Mobile Phone` (`pm-mobphone`) across Editor, Settings, CSV export, `.xhb` parsing, and AI/OCR payment keyword mapping (Apple Pay, Google Pay, PayNow, PayLah, GrabPay, NFC, QR wallets).
-*   **`.xhb`-Synced & Customizable Payment Modes:** `.xhb` import now detects which payment modes you actively use (`<ope>`, `<pay>`, `<asg>`, `<fav>`) to auto-prioritize your dropdown, paired with a Settings **Customize Modes** manager to show/hide and reorder modes.
-*   **PaddleOCR (ONNX Runtime Web) Local OCR:** Replaced Tesseract.js as the default local OCR engine with lazy-loaded **PP-OCRv5 English mobile ONNX models** (`ppu-paddle-ocr/web` + `onnxruntime-web`), featuring bounding-box row-aware receipt total parsing, WebGPU/WASM acceleration, on-demand CDN caching for 100% offline reuse, a **Local OCR Engine** Settings card with pre-download/cache management, and automatic failover to Tesseract.js.
+*   **HomeBank 5.8+ Payment Modes (`Mobile Phone`):** Added `12 = Mobile Phone` (`pm-mobphone`) across Editor, Settings, CSV export, `.xhb` parsing, and AI/OCR keyword mapping (Apple Pay, Google Pay, PayNow, PayLah, GrabPay, NFC, QR).
+*   **`.xhb`-Synced & Customizable Payment Modes:** Auto-prioritizes payment modes detected in `.xhb` (`<ope>`, `<pay>`, `<asg>`, `<fav>`) with a Settings **Customize Modes** manager to show/hide and reorder modes.
+*   **PaddleOCR (ONNX) Local OCR:** Defaulted local OCR to lazy-loaded **PP-OCRv5** (`ppu-paddle-ocr/web` + `onnxruntime-web`) with row-aware total parsing, WebGPU/WASM acceleration, on-demand offline caching, Settings cache controls, and Tesseract.js failover.
+*   **Storage & Cache Breakdown (Settings):** Added a segmented usage card covering app data, receipt images, OCR models + ONNX runtime, PWA shell, and browser quota estimate.
+*   **Targeted Cleanup Actions:** Added **Purge Exported Images** (keeps text records) and **Clear OCR & Runtime Cache** (clears models and WASM runtime together).
+*   **Persistent Storage Protection:** Shows `navigator.storage.persisted()` status with one-tap **Enable Protection**.
 
 ## [1.1.0] - 2026-12-24
 

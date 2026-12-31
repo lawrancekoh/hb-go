@@ -1,6 +1,6 @@
 # HB Go
 
-![Current Version: v1.2.3](https://img.shields.io/badge/Current_Version-v1.2.3-blue)
+![Current Version: v1.2.4](https://img.shields.io/badge/Current_Version-v1.2.4-blue)
 [![Live App](https://img.shields.io/badge/Live_PWA-GitHub_Pages-emerald)](https://lawrancekoh.github.io/hb-go/)
 
 The Intelligent, Offline-First Companion for **HomeBank**.
@@ -9,31 +9,30 @@ The Intelligent, Offline-First Companion for **HomeBank**.
 
 ## Key Features
 
-*   **Offline-First PWA:** Works without internet using a Service Worker and unified **IndexedDB v2** storage (with automatic receipt compression and lightweight Inbox thumbnails).
-*   **HomeBank `.xhb` Integration:** Import your `.xhb` file to sync hierarchical Categories, Payees (including **default Category & Payment Mode** metadata), and your Tag whitelist.
-*   **HomeBank Payment Modes & Accurate CSV Export:** Full support for HomeBank 5.8+ payment modes (`0–12`, including **Mobile Phone**), `.xhb`-detected mode prioritization with Settings show/hide/reorder controls, signed Expense/Income export, automatic `[HH:MM]` chronological memo prefixing at export time, and Native Share Sheet support.
-*   **Taxonomy-Aware BYOK AI Scanning:** Bring your own **Google Gemini** (free tier available), **OpenAI**, or **Custom OpenAI-compatible** API key. Sends only the compressed receipt and your category/tag names (never your payees) using native structured JSON output.
-*   **Offline PaddleOCR (ONNX) & Tesseract Fallback:** Runs **PP-OCRv5** locally in the browser via ONNX Runtime Web (WebGPU/WASM) with row-aware receipt total detection and on-demand offline model caching (~12 MB), plus automatic failover and a lightweight Tesseract.js toggle in Settings.
-*   **Share-to-HB Go & Smart Cropping:** Share PDFs or screenshots straight from Photos/Email/WhatsApp into the installed PWA, with zoom/rotation cropping and **Object Mode** for non-receipt items.
-*   **Fast Mobile Capture UX:** Explicit **Take Photo** vs. **Upload File** actions, searchable Category & Payee comboboxes, local **Payee Memory** auto-fill, **Save & Add Another** batching, and configurable currency symbol.
-*   **Safe Inbox Management:** Single-line search & status filter dropdown (`All`, `Pending`, `Needs AI Scan`, `Exported`), single-row summary actions with a unified **Clear** menu (`Clear Exported` / `Clear All`), compact grouped exported rows, and one-tap **Undo** toasts.
-*   **Storage & Cache Controls:** Settings displays a segmented storage breakdown (transactions, receipt images, offline OCR models + WASM runtime, PWA shell, and browser quota) with **Purge Exported Images**, **Clear OCR & Runtime Cache**, and **Persistent Storage** protection.
-*   **Tabbed Help & Pro Tips:** Smart-defaulting Help page with a live Setup Checklist, scannable Pro Tips, BYOK AI Setup guide, and collapsible HomeBank Troubleshooting FAQ.
+*   **Offline-First PWA:** Service Worker + unified **IndexedDB v2** storage with receipt compression and lightweight thumbnails.
+*   **HomeBank `.xhb` Sync:** Imports hierarchical Categories, Payees (with default Category/Mode), Tags, and active payment modes.
+*   **Payment Modes & CSV Export:** HomeBank 5.8+ modes (`0–12`, incl. **Mobile Phone**) with `.xhb` prioritization and reordering, signed Expense/Income amounts, export-time `[HH:MM]` memo prefixing, and Native Share Sheet support.
+*   **Taxonomy-Aware BYOK AI:** Supports **Gemini** (free tier), **OpenAI**, or **Custom OpenAI-compatible** APIs with structured JSON output; sends only the compressed receipt and category/tag names (never payees).
+*   **Offline PaddleOCR & Fallback:** Lazy-loaded **PP-OCRv5** (ONNX WebGPU/WASM) with row-aware total detection, ~12 MB offline caching, and Tesseract.js failover.
+*   **Fast Mobile Capture:** **Share-to-HB Go**, **Take Photo** / **Upload File**, zoom/rotate cropping, **Object Mode**, searchable comboboxes, local **Payee Memory**, **Save & Add Another**, and custom currency symbol.
+*   **Streamlined Inbox:** Single-line search & status filter dropdown, `[Share] [Save] [Clear ▾]` action row, compact grouped exported rows, and one-tap **Undo** toasts.
+*   **Storage & Cache Controls:** Accurate decoded disk usage with `% of quota` badge, labeled composition breakdown bar, **Purge Exported Images**, **Clear OCR & Runtime Cache**, and **Persistent Storage** protection.
+*   **Tabbed Help & Pro Tips:** Smart-defaulting Help page with Setup Checklist, Pro Tips, BYOK AI guide, and collapsible FAQ.
 
 ## Usage Guide
 
-1.  **Open & Install:** Open [HB Go](https://lawrancekoh.github.io/hb-go/) and install it as a PWA on your phone (Safari → *Add to Home Screen* or Chrome → *Install App*).
-2.  **Import `.xhb` (Recommended):** Go to **Settings** and import your HomeBank `.xhb` file to sync categories, payee defaults, active payment modes (including **Mobile Phone**), and tags.
-3.  **Choose AI or Local OCR:** Add your own Google Gemini (free tier) or OpenAI API key in **Settings**—or use the built-in **PaddleOCR (ONNX)** local engine (optionally pre-download its ~12 MB offline models on Wi-Fi in Settings).
-4.  **Capture:** Tap **+**, take a photo or upload a receipt/PDF (or share directly into HB Go on Android), crop if needed, and save—or tap **Save & Add Another** for a stack of receipts.
-5.  **Share / Save CSV:** Tap **Share** (Drive/OneDrive) or **Save** on the Inbox to export pending transactions, import the CSV in HomeBank Desktop (`File → Import`), then tap **Clear → Clear Exported**.
+1.  **Install:** Open [HB Go](https://lawrancekoh.github.io/hb-go/) and add to Home Screen (Safari) or Install App (Chrome).
+2.  **Import `.xhb`:** Sync categories, payee defaults, payment modes, and tags in **Settings** (file discarded after import).
+3.  **Pick Scanner:** Add a Gemini/OpenAI key in **Settings**, or use local **PaddleOCR** (optionally pre-download ~12 MB models for offline use).
+4.  **Capture:** Tap **+** to snap, upload, or share a receipt/PDF; crop if needed and save (or **Save & Add Another**).
+5.  **Export:** Tap **Share** or **Save** on the Inbox, import the CSV in HomeBank (`File → Import`), then tap **Clear → Clear Exported**.
 
 ## Privacy
 
-*   **100% Local by Default:** No backend, no account, and no analytics. Transactions, compressed receipt images, payee memory, settings, and API keys stay in your browser's IndexedDB.
-*   **Zero `.xhb` Retention:** When you import a HomeBank `.xhb` file, it is parsed in memory on your device and immediately discarded. Only category names, payee names/defaults, tags, and used payment mode IDs are cached—your accounts, balances, and transaction history are never stored or uploaded.
-*   **On-Device Local OCR:** PaddleOCR fetches only public read-only ONNX model weights once from CDN and caches them locally; receipt images are processed entirely on your device and never uploaded.
-*   **BYOK AI Transparency:** When you run an AI scan, requests go directly from your device to your chosen AI provider with only the compressed receipt image and your category/tag names—never your payee list or an intermediary server.
+*   **100% Local:** No backend, accounts, or analytics. Transactions, compressed images, payee memory, settings, and API keys stay in IndexedDB.
+*   **Zero `.xhb` Retention:** `.xhb` files are parsed in memory and immediately discarded; only categories, payees/defaults, tags, and used payment mode IDs are cached—never accounts, balances, or transaction history.
+*   **On-Device OCR:** PaddleOCR downloads public ONNX weights once; receipts never leave your device.
+*   **BYOK AI:** Calls go directly from your device to your provider with only the compressed receipt and category/tag names—never payees.
 
 ## Tech Stack
 

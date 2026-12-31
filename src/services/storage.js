@@ -114,6 +114,38 @@ const estimateValueBytes = (value) => {
   }
 };
 
+/**
+ * Measures the decoded/stored byte length of a cached Response.
+ * Prefers reading the actual body (blob/arrayBuffer) because CDN/Pages responses
+ * compressed with br/gzip often carry the smaller compressed wire size in Content-Length
+ * while Cache Storage stores the uncompressed body on disk. Falls back to Content-Length
+ * when the body is empty or unreadable (e.g., opaque responses).
+ */
+export const measureResponseBytes = async (res) => {
+  if (!res) return 0;
+
+  try {
+    if (typeof res.blob === 'function') {
+      const blob = await res.clone().blob();
+      if (blob && blob.size > 0) return blob.size;
+    }
+  } catch {
+    // Fall through to arrayBuffer / Content-Length fallback
+  }
+
+  try {
+    if (typeof res.arrayBuffer === 'function') {
+      const buf = await res.clone().arrayBuffer();
+      if (buf && buf.byteLength > 0) return buf.byteLength;
+    }
+  } catch {
+    // Fall through to Content-Length fallback
+  }
+
+  const lenHeader = Number(res.headers?.get?.('content-length'));
+  return Number.isFinite(lenHeader) && lenHeader > 0 ? lenHeader : 0;
+};
+
 const measureCacheBytes = async (cacheName) => {
   if (typeof caches === 'undefined') return 0;
   try {
@@ -123,17 +155,7 @@ const measureCacheBytes = async (cacheName) => {
     for (const req of keys) {
       const res = await cache.match(req);
       if (!res) continue;
-      const lenHeader = Number(res.headers.get('content-length'));
-      if (lenHeader > 0) {
-        total += lenHeader;
-      } else {
-        try {
-          const buf = await res.clone().arrayBuffer();
-          total += buf.byteLength;
-        } catch {
-          // Opaque response size cannot be read directly
-        }
-      }
+      total += await measureResponseBytes(res);
     }
     return total;
   } catch {
